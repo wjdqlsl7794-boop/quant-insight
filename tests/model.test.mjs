@@ -25,3 +25,28 @@ test('weight steps, cap and removal',()=>{
   assert.deepEqual(setWeight(weights,'123456',0),{})
   assert.equal(setWeight(weights,'123456',1000)['123456'],1000)
 })
+
+import {treemap} from '../public/model.js'
+test('treemap covers both orientations without overlap and preserves source indices',()=>{
+  const values=[12,7,0,4,2,1,-1,Infinity,NaN]
+  for (const [width,height] of [[950,320],[350,670]]) {
+    const cells=treemap(values,width,height)
+    assert.deepEqual(cells,treemap(values,width,height))
+    assert.deepEqual(cells.map(c=>c.index),[0,1,3,4,5])
+    for (const [i,{index,x,y,w,h}] of cells.entries()) {
+      assert.ok(x>=0 && y>=0 && x+w<=width+1e-9 && y+h<=height+1e-9)
+      assert.ok(Math.abs(w*h/(width*height)-values[index]/26)<1e-12)
+      for (const b of cells.slice(0,i)) {
+        assert.ok(x+w<=b.x+1e-9 || b.x+b.w<=x+1e-9 || y+h<=b.y+1e-9 || b.y+b.h<=y+1e-9)
+      }
+    }
+  }
+})
+test('treemap has no artificial area for zero, missing or extremely small amounts',()=>{
+  assert.deepEqual(treemap([0,-1,NaN],10,10),[])
+  assert.deepEqual(treemap([1],0,10),[])
+  assert.deepEqual(treemap([0,1],25,30),[{index:1,x:0,y:0,w:25,h:30}])
+  const [,tiny]=treemap([1e18,1],500,300)
+  assert.ok(Math.abs(tiny.w*tiny.h/1.5e-13-1)<1e-12)
+  assert.ok(treemap([1,1,1,1],100,100).every(c=>c.w===50 && c.h===50))
+})
