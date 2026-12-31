@@ -11,8 +11,9 @@
 <script src="/regime.js" type="module"></script>
 <link rel="stylesheet" href="/factors.css">
 <link rel="stylesheet" href="/regime.css">
+<link rel="stylesheet" href="/research.css">
 </head>
-<body>
+<body class="desk-regime">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
 <symbol id="reload" viewBox="0 0 24 24"><path d="M21 4v6h-6M20 10a8.5 8.5 0 1 0 0 5"/></symbol>
 <symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3 6.3 7 1-5 4.9 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-4.9 7-1z"/></symbol>
@@ -25,10 +26,13 @@
 <header><div class="wrap top">
   <a class="brand" href="/#market"><img src="/logo.svg" alt="" width="32" height="32">QuantPort</a>
   <nav aria-label="화면 선택">
-    <a href="/#market"><svg aria-hidden="true"><use href="#marketIcon"/></svg>시장 현황</a>
-    <a href="/#portfolio"><svg aria-hidden="true"><use href="#portfolioIcon"/></svg>내 포트폴리오</a>
-    <a href="/#watch"><svg aria-hidden="true"><use href="#star"/></svg>관심 종목</a>
-    <a href="/data.html" id="dataLink" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg>데이터</a>
+    <a href="/#market">시장</a>
+    <a href="/regime.html" aria-current="page">국면</a>
+    <a href="/styles.html">스타일</a>
+    <a href="/factors.html">팩터</a>
+    <a href="/data.html" id="dataLink">데이터</a>
+    <a href="/#portfolio">포트폴리오</a>
+    <a href="/#watch">관심</a>
   </nav>
   <div class="topright">
     <button id="theme" class="icon" aria-label="다크 모드" title="다크 모드"><svg><use href="#moon"/></svg></button>
@@ -36,8 +40,9 @@
   </div>
 </div></header>
 <main class="wrap">
+<div class="folio">MACRO STRATEGY</div>
   <div class="heading">
-    <div class="titleBlock"><div><a class="crumb" href="/data.html">← 데이터</a><h1>경기국면</h1></div>
+    <div class="titleBlock"><div><h1>경기국면</h1></div>
     <span class="badge">US · Model B</span></div>
     <button id="importToggle" aria-controls="source" aria-expanded="true">원자료 관리</button>
   </div>
@@ -76,6 +81,7 @@
         <div id="macroBars"></div><p class="fine pad" id="raw"></p>
       </section>
     </div>
+    <div id="regimeDesk"></div>
     <details class="panel guide"><summary>국면 신뢰도 확인</summary>
       <p>최근 판정월과 같은 시점의 미국 OECD CLI 국면과 S&amp;P 500 3개월 수익률을 입력하세요. 두 보조 신호는 지수 계산에 포함하지 않습니다.</p>
       <div class="check"><label>CLI 국면 <select id="cli"><option value="">선택</option><option value="Recovery">회복</option><option value="Expansion">확장</option><option value="Slowdown">둔화</option><option value="Contraction">수축</option></select></label>

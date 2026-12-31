@@ -9,8 +9,9 @@
 <link rel="stylesheet" href="/ui.css">
 <script src="/data.js" type="module"></script>
 <link rel="stylesheet" href="/data.css">
+<link rel="stylesheet" href="/research.css">
 </head>
-<body>
+<body class="desk-data">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
 <symbol id="reload" viewBox="0 0 24 24"><path d="M21 4v6h-6M20 10a8.5 8.5 0 1 0 0 5"/></symbol>
 <symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3 6.3 7 1-5 4.9 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-4.9 7-1z"/></symbol>
@@ -23,10 +24,13 @@
 <header><div class="wrap top">
   <a class="brand" href="/#market"><img src="/logo.svg" alt="" width="32" height="32">QuantPort</a>
   <nav aria-label="화면 선택">
-    <a href="/#market"><svg aria-hidden="true"><use href="#marketIcon"/></svg>시장 현황</a>
-    <a href="/#portfolio"><svg aria-hidden="true"><use href="#portfolioIcon"/></svg>내 포트폴리오</a>
-    <a href="/#watch"><svg aria-hidden="true"><use href="#star"/></svg>관심 종목</a>
-    <a href="/data.html" id="dataLink" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg>데이터</a>
+    <a href="/#market">시장</a>
+    <a href="/regime.html">국면</a>
+    <a href="/styles.html">스타일</a>
+    <a href="/factors.html">팩터</a>
+    <a href="/data.html" id="dataLink" aria-current="page">데이터</a>
+    <a href="/#portfolio">포트폴리오</a>
+    <a href="/#watch">관심</a>
   </nav>
   <div class="topright">
     <button id="theme" class="icon" aria-label="다크 모드" title="다크 모드"><svg><use href="#moon"/></svg></button>
@@ -34,6 +38,7 @@
   </div>
 </div></header>
 <main class="wrap">
+<div class="folio">DATA LIBRARY</div>
 <div class="heading">
   <div class="titleBlock"><h1>데이터</h1><span id="progress" role="status">지표와 공시 확인 중</span></div>
   <button id="refresh" aria-label="지표와 공시 새로고침" title="지표와 공시 새로고침"><svg aria-hidden="true"><use href="#reload"/></svg></button>
@@ -43,10 +48,15 @@
   <span><strong>경기국면</strong><span>미국 거시지표 11개 · Model B</span></span>
   <b>국면 지수 <i>→</i></b>
 </a>
+<a class="factorLink" href="/styles.html">
+  <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 26V16H9V26ZM13 26V10H18V26ZM22 26V4H27V26Z"/></svg>
+  <span><strong>스타일 &amp; ETF</strong><span>국내 규모별 성과 · KRX 지수 · ETF 비교</span></span>
+  <b>상대 성과 <i>→</i></b>
+</a>
 <a class="factorLink" href="/factors.html">
   <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 24 11 12 17 18 28 5M3 29H29M3 17 10 8 15 12 19 6"/></svg>
   <span><strong>팩터 모니터</strong><span>KoreaFactors · 한국 FF 5팩터 + 모멘텀</span></span>
-  <b>CSV 가져오기 <i>→</i></b>
+  <b>롱숏 성과 <i>→</i></b>
 </a>
 <div class="regions">
   <article id="fred">

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5f7f9">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>QuantPort · 스타일 &amp; ETF</title>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/ui.css">
+<script src="/styles.js" type="module"></script>
+<link rel="stylesheet" href="/factors.css">
+
+<link rel="stylesheet" href="/research.css">
+</head>
+<body class="desk-styles">
+<svg xmlns="http://www.w3.org/2000/svg" hidden>
+<symbol id="reload" viewBox="0 0 24 24"><path d="M21 4v6h-6M20 10a8.5 8.5 0 1 0 0 5"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3 6.3 7 1-5 4.9 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-4.9 7-1z"/></symbol>
+<symbol id="marketIcon" viewBox="0 0 24 24"><path d="M3 3v17h18M7 14l5-5 3.5 3.5L21 6M16 6h5v5"/></symbol>
+<symbol id="portfolioIcon" viewBox="0 0 24 24"><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2 12q10 5 20 0M12 13.5v3"/><rect x="2" y="7" width="20" height="14" rx="3"/></symbol>
+<symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7.7" r="4"/><path d="M4 21c0-8.5 16-8.5 16 0"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20.9 13a9 9 0 1 1-10-10 7.5 7.5 0 0 0 10 10z"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.6 1.6m12.8 12.8L20 20M4 20l1.6-1.6M18.4 5.6 20 4"/></symbol>
+</svg>
+<header><div class="wrap top">
+  <a class="brand" href="/#market"><img src="/logo.svg" alt="" width="32" height="32">QuantPort</a>
+  <nav aria-label="화면 선택">
+    <a href="/#market">시장</a>
+    <a href="/regime.html">국면</a>
+    <a href="/styles.html" aria-current="page">스타일</a>
+    <a href="/factors.html">팩터</a>
+    <a href="/data.html" id="dataLink">데이터</a>
+    <a href="/#portfolio">포트폴리오</a>
+    <a href="/#watch">관심</a>
+  </nav>
+  <div class="topright">
+    <button id="theme" class="icon" aria-label="다크 모드" title="다크 모드"><svg><use href="#moon"/></svg></button>
+    <a id="mode" href="/admin"><svg aria-hidden="true"><use href="#user"/></svg>관리자</a>
+  </div>
+</div></header>
+<main class="wrap">
+<div class="folio">STYLE STRATEGY</div>
+  <div class="heading"><div class="titleBlock"><h1>스타일 &amp; ETF</h1></div><button id="upload">미국 ETF 가져오기</button>
+    <input id="file" type="file" accept=".csv,text/csv" hidden></div>
+  <p role="status" id="alert"></p>
+  <div class="switches" id="universe"></div>
+  <section id="kr">
+    <section class="panel" id="size"><div class="row"><h2>국내 시가총액별 성과</h2><span id="sizeDate" class="fine">종가 확인 중</span></div>
+      <div id="sizeGrid"></div>
+      <p class="fine pad">코스피·코스닥 종목을 전일 추정 시가총액 순으로 3등분했습니다. 당일 시가총액을 1 + 등락률로 나눠 전일 값을 추정합니다. 상장 주식 수 변동은 반영하지 않습니다. KRX 공식 규모 지수와 구성이 다릅니다.</p>
+    </section>
+    <div class="row tools"><h2>KRX 지수와 상장지수펀드</h2><button id="retry">다시 조회</button></div>
+    <div class="panel" id="krxStatus" role="status">관리자 세션 확인 중</div>
+    <div id="krxData" hidden>
+      <div class="bar">
+        <div id="kind"></div><div id="relative"></div>
+        <select id="filter" aria-label="스타일 필터"></select><input id="search" type="search" placeholder="이름 · 코드" aria-label="이름 또는 코드 검색">
+        <select id="order" aria-label="수익률 순위 기준"></select>
+      </div>
+      <div class="panel" id="krxTable"></div><p class="fine pad" id="krxNote"></p>
+    </div>
+    <footer>자료　<a class="ref" href="https://aikstockdata.com/" rel="noreferrer" target="_blank">한국주식데이터 ↗</a>　<a class="ref" href="https://openapi.krx.co.kr/" rel="noreferrer" target="_blank">한국거래소 통계정보 ↗</a></footer>
+  </section>
+  <section id="us" hidden>
+    <div id="usData"></div>
+    <details id="fileGuide" class="panel guide"><summary>미국 ETF 자료 관리</summary><p>RI_US 월초 자료를 convert-style.py로 변환한 CSV를 선택하세요. 가격 수익률은 소수 기준이며, 이 브라우저에서만 사용합니다. 새 파일은 기존 파일을 대체합니다.</p>
+    <p>열 순서　date,IVE,IVW,IVV,IJH,IWM,MTUM,VYM,SPLV,QUAL,PKW,GURU,SPX</p>
+    <button id="remove" hidden>저장 자료 삭제</button></details>
+  </section>
+</main></body></html>

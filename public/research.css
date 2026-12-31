@@ -1,0 +1,153 @@
+/* Shared visual language for QuantPort research. */
+:root {
+  --bg:#f3f6fa;--card:#fff;--ink:#0e2140;--text:#263955;--muted:#566b86;--quiet:#788ba6;
+  --line:#dce4ef;--rule:#e8edf5;--shade:#f4f7fc;--edge:#d4dfef;--hover:#f0f6ff;
+  --accent:#1752d4;--highlight:#e8f0ff;--up:#ce3349;--down:#185fd5;--button:#164ecf;
+  --lift:0 2px 3px rgba(28,51,92,.025);--nav:#071d41;--hair:#123c86
+}
+:root[data-theme=dark] {
+  --accent:#90bbff;--highlight:#183761;--button:#94c3ff;--onbutton:#071d41;
+  --card:#132239;--bg:#091525;--shade:#192c47;--edge:#324665;--line:#2a3d58;
+  --rule:#233753;--hover:#1e3551;--hair:#5d94ed;--nav:#071429;--muted:#afbed5
+}
+body{font-variant-numeric:tabular-nums;letter-spacing:-.024em}
+:focus-visible{outline-color:#69afff}
+header{background:var(--nav);border:0;color:white}
+header .wrap,.wrap{width:min(1296px,93%)}
+header .top{gap:clamp(22px,4.6vw,74px);height:68px}
+header .brand{font-size:23px;letter-spacing:-1px;white-space:nowrap}
+header .brand img{width:30px;filter:brightness(1.4)}
+.top nav{gap:clamp(15px,2.2vw,36px)}
+.top nav a{letter-spacing:-.03em;font-weight:570;font-size:14px;color:#bbcae3;white-space:nowrap}
+.top nav a[aria-current],.top nav a:hover{color:white}
+.top nav a[aria-current]::after{height:3px;background:#67b8ff;border-radius:0;bottom:0}
+.top #mode,.top #theme,.top #settings{color:#d4e2fa}
+.top #mode{border:1px solid #ffffff38;border-radius:5px}
+.top #mode:hover,.top #theme:hover,.top #settings:hover{background:#ffffff12;color:white}
+main.wrap{padding-bottom:38px}
+.folio{font:700 10.5px/1.2 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.16em;color:var(--accent);display:flex;align-items:center;gap:10px;margin-top:28px}
+.folio:before{content:"";width:21px;height:2px;background:currentColor}
+main .heading{margin:7px 0 18px;align-items:center}
+h1{font-size:30px;font-weight:760;letter-spacing:-.059em}
+h2{font-size:17px;letter-spacing:-.045em}
+article,.panel,#fetching,.factorLink,#notice{border-radius:9px}
+button,.tabs,.tabs button,select,#query,.sortSelect,.views,.badge,.country,#alert:not(:empty){border-radius:5px}
+main .tabs{background:var(--shade);padding:3px;box-shadow:none}
+.tabs button{background:transparent}
+.tabs button:not([aria-pressed=true]):hover{background:var(--highlight);color:var(--accent)}
+main .panel,.summary article,.regions article,.details article{border-top:2px solid var(--hair)}
+.panel .row h2,.charthead h2,.dataHead h2{font-weight:700}
+.panel .row{padding-top:17px}
+.sectionHead{flex-wrap:wrap;justify-content:flex-start;gap:10px}
+.sectionHead h2{margin-right:auto}
+.row.tools{margin:24px 0 10px;padding:0 1px}
+.row.tools+.panel{margin-top:0}
+.tools h2{font-size:19px}
+.tools+.bar{margin-top:13px}
+.minor{color:var(--muted)}
+.minor{font-size:12px;margin:-4px 22px 14px}
+#brief,.ribbon,.leaders{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#brief{grid-template-columns:repeat(3,minmax(0,1fr));background:var(--card);margin:0 0 18px;border-radius:8px;box-shadow:var(--lift);border:1px solid var(--line);overflow:hidden}
+#brief a,.ribbon>div,.leaders>div{padding:18px clamp(14px,1.7vw,26px);display:flex;flex-direction:column;align-items:flex-start;gap:5px;position:relative;min-width:0}
+#brief a+a,.ribbon>div+div,.leaders>div+div{border-left:1px solid var(--line)}
+#brief a:first-child,.ribbon>div:first-child,.desk-regime #overview>div:first-child{background:linear-gradient(110deg,#103880,#1550cd);color:white;isolation:isolate}
+#brief a:first-child::after,.ribbon>div:first-child::after,.desk-regime #overview>div:first-child::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(125deg,transparent 0 10px,#c8eaff28 10.4px 11px);clip-path:polygon(64% 100%,100% 0,100% 100%);z-index:-1;pointer-events:none}
+#brief a:hover{box-shadow:inset 0 -3px #60b5ff}
+.ribbon{border-bottom:1px solid var(--line)}
+#brief strong,.ribbon strong,.leaders strong{font-size:clamp(20px,1.82vw,26px);font-weight:720;letter-spacing:-.045em;line-height:1.4}
+#brief small,.ribbon small,.leaders small{font-size:12px;font-weight:670;color:var(--text)}
+#brief small{color:var(--accent)}
+#brief span,.ribbon span,.leaders span{font-size:12px;color:var(--muted)}
+#brief a:first-child :is(span,small),.ribbon>div:first-child :is(span,small),.desk-regime #overview>div:first-child :is(small,span){color:#d7e8ff}
+.desk-regime #overview{padding:0}
+.desk-regime #overview>div{padding:19px clamp(14px,2vw,28px);position:relative}
+.desk-regime #overview #phase{color:white}
+.desk-regime #overview strong{font-size:clamp(22px,2.1vw,31px)}
+.desk-regime #overview .fine{font-size:12px}
+.leaders{margin:8px 22px 18px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.leaders>div{gap:2px;padding:13px 16px}
+.leaders strong{font-size:17px}
+.leaders .now{background:var(--highlight);color:var(--accent)}
+.leaders .now small{color:var(--accent)}
+.up{color:var(--up)}.down{color:var(--down)}
+.reportGrid table{border-collapse:separate;border-spacing:0}
+.reportGrid table tr th{font-weight:650}
+.reportGrid table tr td{font-weight:590}
+.reportGrid table tr th.focusCol{color:var(--accent);background:var(--highlight);border-bottom:2px solid var(--accent)}
+.reportGrid table tr>td:first-child{min-width:130px;font-size:13.5px}
+.reportGrid table tr>td small{font-weight:480;letter-spacing:-.015em}
+.reportGrid table tr .spark svg{width:90px;height:28px;color:var(--accent);stroke-width:1.6;display:block;margin-left:auto}
+.reportGrid tr:hover td{box-shadow:inset 0 1px var(--line),inset 0 -1px var(--line)}
+#krxStatus{padding:16px 20px;font-size:13px;color:var(--muted);border-top:1px solid var(--edge)}
+#krxTable .scroll{max-height:650px}
+#krxTable td:first-child{white-space:normal;min-width:200px;max-width:300px;overflow-wrap:anywhere}
+#krxTable td small{display:block}
+#krxTable thead th{position:sticky;top:0;z-index:2}
+#krxTable thead th:first-child{z-index:3}
+.moreRows{display:flex;margin:14px auto}
+.desk-styles .bar :is(input,select){border:1px solid var(--edge);background:var(--card);height:38px;border-radius:5px;padding:0 12px;font-size:13px;min-width:100px}
+.desk-styles .bar input{flex:1}
+.switches{display:flex;margin:14px 0}
+#fileGuide{overflow-wrap:anywhere}
+#remove{margin-top:15px}
+@media(max-width:1120px){
+  header .top{gap:23px}
+  .top nav{gap:17px}
+  .topright{gap:5px}
+  .top #settings svg{display:none}
+  .top nav a{font-size:13px}
+}
+@media(max-width:940px){
+  .wrap,header .wrap{width:calc(100% - 32px)}
+  header .top{flex-wrap:wrap;height:auto;gap:0;padding-top:10px}
+  .top nav{order:3;width:100%;height:44px;gap:22px;overflow:auto;scrollbar-width:none}
+  .top nav a{font-size:14px}
+  .topright{margin-left:auto}
+  .ribbon>div,.leaders>div,#brief a{padding:14px}
+  .leaders strong{font-size:15px}
+  .folio{margin-top:21px}
+  .reportGrid table td,.reportGrid table th{padding-inline:10px}
+  .ribbon,.leaders,.desk-regime #overview{grid-template-columns:1fr 1fr}
+  .ribbon>div:nth-child(n+3),.leaders>div:nth-child(n+3),.desk-regime #overview>div:nth-child(n+3){border-top:1px solid var(--line)}
+}
+@media(max-width:680px){
+  .wrap,header .wrap{width:calc(100% - 24px)}
+  .top .brand{font-size:20px}
+  .top nav{justify-content:space-between;gap:12px}
+  .top nav a{font-size:13px}
+  .folio{font-size:9.5px}
+  h1{font-size:25px}
+  .tools h2{font-size:17px}
+  .sectionHead{gap:7px}
+  .sectionHead h2{flex:1 1 100%}
+  .sectionHead.tools h2{flex:1 1 auto}
+  .sectionHead .deskTabs button{height:29px;padding:0 10px;font-size:12px}
+  .minor{margin:0 15px 12px}
+  .leaders{margin:8px 12px 14px}
+  #brief{grid-template-columns:1fr 1fr}
+  #brief a:first-child{grid-column:span 2;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+  #brief a:first-child strong{grid-area:1/2/3/3;font-size:22px}
+  #brief strong,.ribbon strong{font-size:18px}
+  #brief span,.ribbon span,.leaders span,#brief small,.ribbon small,.leaders small{font-size:11px}
+  .ribbon>div,.leaders>div,#brief a,.desk-regime #overview>div{padding:13px}
+  .desk-regime #overview .fine{font-size:11px}
+  .desk-regime #overview strong{font-size:21px}
+  .reportGrid table tr>td:first-child{min-width:102px;font-size:12.5px}
+  .reportGrid table tr>td small{font-size:10.5px}
+  .reportGrid table tr .spark svg{width:62px}
+  .reportGrid table tr>:first-child{z-index:1}
+  .desk-styles .heading button{font-size:12px;padding-inline:9px}
+  .desk-styles .bar{gap:7px}
+  .desk-styles .bar input{max-width:100%}
+  .desk-styles .bar select{max-width:46%}
+  .desk-styles .bar>div button{padding:0 10px}
+}
+@media(max-width:375px){
+  .top nav{gap:9px}.top nav a{font-size:12px}
+  .top #mode{font-size:12px;padding-inline:5px}
+  .top #settings{font-size:11px}
+  .top .brand{font-size:18px}
+  .sectionHead .deskTabs button{padding-inline:7px}
+  .ribbon>div,.leaders>div{padding:10px}
+  .ribbon strong{font-size:16px}
+}

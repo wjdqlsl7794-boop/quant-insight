@@ -1,11 +1,13 @@
 // Local only. Each changed import keeps the original Blob separately from the
 // normalized observations. Year buckets avoid thousands of IndexedDB writes.
+import {parseWeights} from './factor-csv.js'
+
 const codes=['MKT-RF','SMB','HML','RMW','CMA','MOM','RF']
 // Official value-weighted series have staggered histories. No zeros or
 // synthetic pre-launch returns should be written to the normalized table.
 const inception={MOM:'1981-01',SMB:'1982-07',HML:'1982-07',RMW:'1982-07',CMA:'1983-07'}
 const frequencies=['daily','monthly']
-const regimes=['Recovery','Expansion','Slowdown','Recession']
+const regimes=['Recovery','Expansion','Slowdown','Contraction','Recession']
 const source='KoreaFactors'
 const market='KR'
 const checkFrequency=f=>{
@@ -106,6 +108,43 @@ function appendLog(tx,event) {
   previous.onsuccess=()=>table.put([event,...(previous.result??[]).slice(0,49)],'recent')
 }
 
+// Original imports retained both sets of observations in their private blobs.
+// Decode them in collection order *outside* an active IDB transaction.
+export async function recoverEqual(history,frequency) {
+  checkFrequency(frequency)
+  const selected=history.filter(entry=>entry.frequency===frequency)
+    .sort((a,b)=>a.collected_at.localeCompare(b.collected_at))
+  const byDate=new Map()
+  for (const {file} of selected) {
+    const {ew}=parseWeights(await file.text(),frequency,{legacy:true})
+    for (const row of ew) byDate.set(row.date,row)
+  }
+  return [...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date))
+}
+
+// The normalized VW dates are authoritative. An advancing month-end replaces
+// that month's partial observation, even if that upload only supplied VW.
+export function mergeEqual(previous,incoming,vw,imported=vw) {
+  const byDate=new Map(previous.map(row=>[row.date,row]))
+  const revisions=new Set()
+  const validDates=new Set(imported.map(row=>row.date))
+  let last=''
+  for (const row of incoming) {
+    if (!validDates.has(row.date) || row.date<=last) throw Error('동일가중 날짜를 확인하세요.')
+    last=row.date
+    for (const code of codes) {
+      if (inception[code] && row.date.slice(0,7)<inception[code] && row[code]==null) continue
+      if (!Number.isFinite(row[code]) || row[code]<=-1)
+        throw Error('동일가중 '+code+' 수익률을 확인하세요.')
+    }
+    const prior=byDate.get(row.date)
+    if (!prior || codes.some(code=>row[code]!==prior[code])) revisions.add(row.date)
+    byDate.set(row.date,row)
+  }
+  const rows=vw.map(row=>byDate.get(row.date)).filter(Boolean)
+  return {rows,revisions,changed:revisions.size>0 || rows.length!==previous.length}
+}
+
 export async function openStore() {
   if (!globalThis.indexedDB) throw Error('브라우저의 로컬 저장소를 사용할 수 없습니다.')
   const db=await new Promise((resolve,reject)=>{
@@ -130,21 +169,60 @@ export async function openStore() {
       start(tx,finish)
     })
   }
-  function access(frequency,batch) {
+  // A disjoint key in the existing store keeps v1 VW readers and exports intact.
+  // Concurrent tabs may both decode legacy blobs. The active transaction always
+  // prefers the newest committed EW set to a pre-transaction recovery result.
+  async function legacyRows(frequency) {
+    const files=await transaction(['series','raw'],'readonly',(tx,finish)=>{
+      const key=tx.objectStore('series').getKey(['ew',frequency])
+      key.onsuccess=finish(()=>{
+        if (key.result) return null
+        const raw=tx.objectStore('raw').getAll()
+        raw.onsuccess=finish(()=>raw.result.filter(entry=>entry.frequency===frequency))
+      })
+    })
+    return files?.length?recoverEqual(files,frequency):null
+  }
+  async function access(frequency,batch,view='legacy') {
     checkFrequency(frequency)
+    const paired=view!=='legacy'
+    const recovered=batch || paired?await legacyRows(frequency):null
     const tables=batch?['series','meta','raw','log']:['series','meta']
-    return transaction(tables,batch?'readwrite':'readonly',(tx,finish)=>{
+    return transaction(tables,batch || recovered?'readwrite':'readonly',(tx,finish)=>{
       const meta=tx.objectStore('meta')
       const series=tx.objectStore('series')
       const info=meta.get(frequency)
+      const equal=batch || paired?series.get(['ew',frequency]):null
       const years=series.getAll(IDBKeyRange.bound([frequency,'0000'],[frequency,'9999']))
       years.onsuccess=finish(()=>{
         const previous=info.result?snapshot(info.result,years.result.flat()):null
-        if (!batch) return previous
+        if (!batch && !paired) return previous
+        const prior=equal.result??recovered??[]
+        if (!batch) {
+          const vw=previous?.rows??[]
+          const {rows:ew}=mergeEqual(prior,[],vw)
+          if (!equal.result && recovered) series.put(ew,['ew',frequency])
+          if (view==='panel') return {
+            vw,ew,collected:previous?.collected_at,firstDate:previous?.firstDate,asOf:previous?.asOf,
+            counts:{vw:previous?.facts.length??0,ew:ew.reduce((n,row)=>n+Object.keys(row).length-1,0)}
+          }
+          return {vw,ew}
+        }
         if (!(batch.raw instanceof Blob) || !batch.raw.size) throw Error('원본 파일을 확인해 주세요.')
         const next=mergeFactors(previous,batch)
+        const ew=mergeEqual(prior,batch.ew??[],next.data.rows,batch.rows)
+        const {revisions}=ew
+        // Count each changed observation date once across the two weights.
+        if (revisions.size && next.stats.unchanged) {
+          for (const fact of next.data.facts) if (fact.raw_id===next.raw_id) revisions.delete(fact.date)
+          next.stats.revised+=revisions.size
+          next.stats.unchanged-=revisions.size
+        }
         for (const [year,values] of next.changedYears) series.put(values,[frequency,year])
-        if (next.changedYears.size) tx.objectStore('raw').add({...next.meta,file:batch.raw},next.raw_id)
+        if (!equal.result || ew.changed) series.put(ew.rows,['ew',frequency])
+        if (next.changedYears.size || ew.changed) tx.objectStore('raw').add({
+          ...next.meta,weights:batch.ew?.length?['vw','ew']:['vw'],file:batch.raw
+        },next.raw_id)
         meta.put(next.meta,frequency)
         appendLog(tx,{frequency,collected_at:next.meta.collected_at,status:'success',...next.stats})
         return next.stats
@@ -153,7 +231,13 @@ export async function openStore() {
   }
   return {
     read:async frequency=>access(frequency),
-    save:async batch=>access(batch.frequency,batch),
+    readWeights:frequency=>access(frequency,null,'weights'),
+    readPanel:frequency=>access(frequency,null,'panel'),
+    save:async batch=>{
+      const stats=await access(batch.frequency,batch)
+      globalThis.window?.dispatchEvent(new CustomEvent('quantport:weights',{detail:{frequency:batch.frequency}}))
+      return stats
+    },
     logFailure:(frequency,reason)=>transaction(['log'],'readwrite',tx=>{
       appendLog(tx,{frequency,collected_at:new Date().toISOString(),status:'error',
         error:String(reason?.message??reason??'가져오기 실패').slice(0,160)})

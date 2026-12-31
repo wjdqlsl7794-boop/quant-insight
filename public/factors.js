@@ -1,3 +1,4 @@
+import {factorDesk} from './research.js'
 import {makeBatch} from './factor-csv.js'
 import {openStore} from './factor-store.js'
 import {FACTORS,analyze,compareMonthly} from './factor-stats.js'
@@ -43,9 +44,28 @@ theme.onclick=()=>{
   try {localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)} catch {}
 }
 
-let store,frequency='daily',period='1Y',model
+let store,frequency='daily',period='1Y',model,weight='vw'
+const pairs={},desk=factorDesk($('#factorDesk'))
+function applyWeight(w){
+  if(w==='ew' && !Object.values(pairs).some(p=>p.ew.length)){
+    message('동일가중 열이 있는 KoreaFactors 원본을 다시 가져오세요.',true)
+    return
+  }
+  weight=w
+  for(const freq of ['daily','monthly']){
+    const pair=pairs[freq],rows=pair?.[weight]??[]
+    if(!rows.length){delete data[freq];continue}
+    data[freq]={complete:full(rows),count:pair.counts[weight],
+      asOf:rows.at(-1).date,collected_at:pair.collected}
+  }
+  if(!data[frequency])frequency=data.daily?'daily':'monthly'
+  $('#activeWeight').textContent=w==='vw'?'시가총액가중':'동일가중'
+  desk(pairs.monthly,w,applyWeight)
+  audit()
+  render()
+}
 const data={},visible=new Set(FACTORS)
-const colors=['#0c9a86','#4c78dc','#d68d17','#a472df','#dc5572','#2889a7']
+const colors=['#175de4','#0aa897','#d68d17','#a472df','#dc5572','#2889a7']
 const color=code=>colors[FACTORS.indexOf(code)]
 const full=rows=>rows.filter(row=>FACTORS.every(code=>Number.isFinite(row[code])))
 function importer(open) {
@@ -121,7 +141,7 @@ function render(){
 }
 for (const b of document.querySelectorAll('[data-f]')) b.onclick=()=>{frequency=b.dataset.f;render()}
 for (const w of [...periods,'ALL']) {
-  const b=el('button',w==='ALL'?'전체':w)
+  const b=el('button',w==='ALL'?'전체':w==='1Y'?'12M':w)
   b.dataset.period=w
   b.onclick=()=>{period=w;render()}
   $('#range').append(b)
@@ -235,15 +255,18 @@ function resultText(entry){
 }
 async function loadLocal(){
   for(const freq of ['daily','monthly']){
-    const s=await store.read(freq)
+    const s=await store.readPanel(freq)
     const info=$('#'+freq+'Info')
-    if(!s) {info.textContent='저장된 파일 없음';continue}
-    data[freq]={complete:full(s.rows),count:s.facts.length,asOf:s.asOf,collected_at:s.collected_at}
-    info.textContent=s.firstDate+' – '+s.asOf+' · '+fmt(s.facts.length)+'건'
+    if(!s.vw.length) {info.textContent='저장된 파일 없음';continue}
+    pairs[freq]=s
+    info.textContent=s.firstDate+' – '+s.asOf+' · '+'시총 '+fmt(s.counts.vw)+'건 · 동일 '+fmt(s.counts.ew)+'건'
   }
   const logs=await store.logs()
   $('#log').replaceChildren(...logs.map(l=>el('p',kst(l.collected_at)+' KST · '+names[l.frequency]+' · '+resultText(l))))
   $('#logbox').hidden=!logs.length
+  applyWeight(Object.values(pairs).some(p=>p[weight].length)?weight:'vw')
+}
+function audit(){
   if (data.daily && data.monthly) {
     const report=compareMonthly(data.daily.complete,data.monthly.complete)
     const big=report.details.sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)).slice(0,5)
@@ -252,8 +275,7 @@ async function loadLocal(){
       el('p','두 주기는 독립적으로 산출됩니다. 일별 복리와 월별 공표값의 차이는 진단용이며 공표값을 대체하지 않습니다. 월 안의 모든 거래일이 포함된 원본을 사용하세요.'),
       ...big.map(d=>el('p',d.date+' · '+d.code+'　일별 복리 '+pct(d.dailyCompound)+'　월별 공표 '+pct(d.monthlyReturn)+'　차이 '+num(d.diff*10000)+'bp')))
   } else $('#auditText').textContent='일별·월별 파일을 모두 가져오면 기준월별 수익률을 대조합니다.'
-  if(!data[frequency] && data.monthly) frequency='monthly'
-  render()
+
 }
 const input=$('#factorFiles'),pick=$('#pickFactors')
 pick.onclick=()=>input.click()
