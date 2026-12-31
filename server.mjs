@@ -26,7 +26,9 @@ function session(password, secure) {
 }
 export async function app({env=process.env, load = now => loadMarket({env,now})}={}) {
   const pass = env.PORT_PASSWORD || ''
-  const ready = pass.length >= 16 && !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
+  const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
+  const loginReady = pass.trim().length >= 16 && pass.trim() !== env.KRX_API_KEY?.trim() &&
+    pass.trim() !== env.DATA_GO_KR_KEY?.trim()
   const store = await marketStore({load, directory: env.DATA_DIR})
   const failures = new Map()
   const web = createServer(async (req,res) => {
@@ -49,11 +51,14 @@ export async function app({env=process.env, load = now => loadMarket({env,now})}
         return res.end(method === 'HEAD' ? undefined : data)
       }
       if (!['/api/market','/api/refresh'].includes(path)) return json(404,{error:'NOT_FOUND'})
-      if (!ready) return json(503,{error:'SETUP'})
+      if (!feedReady) return json(503,{error:'SETUP'})
       if (path === '/api/refresh' && method === 'GET') {
         const {error,snapshot} = await store.get()
-        return json(error || !snapshot ? 503 : 200, {ok:!error && !!snapshot})
+        if (error || !snapshot) return json(503, {ok:false,error:error || 'UPDATE'})
+        const {source,asOf,fetchedAt,stocks} = snapshot
+        return json(200,{ok:true,source,asOf,fetchedAt,count:stocks.length})
       }
+      if (!loginReady) return json(503,{error:'ACCESS_SETUP'})
       if (path !== '/api/market' || !['GET','POST','DELETE'].includes(method)) return json(405,{error:'METHOD'})
       if (method !== 'GET' && (!headers['content-type']?.startsWith('application/json') ||
           headers['sec-fetch-site'] === 'cross-site')) return json(403,{error:'FORBIDDEN'})
@@ -98,8 +103,12 @@ export async function app({env=process.env, load = now => loadMarket({env,now})}
       else res.end()
     }
   })
-  // Works continuously on an awake service. Vercel schedules wake an idle free instance.
-  if (ready) {
+  // Scheduled checks and cold starts collect independently of browser authentication.
+  web.once('listening', () => {
+    if (!feedReady) console.warn('feed_setup_required')
+    if (!loginReady) console.warn('access_setup_required', !pass.trim() ? 'unset' : pass.trim().length < 16 ? 'too_short' : 'use_distinct_password')
+  })
+  if (feedReady) {
     const interval = setInterval(()=>store.get(), 60000)
     interval.unref()
     web.once('close',()=>clearInterval(interval))

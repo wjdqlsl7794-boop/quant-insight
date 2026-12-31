@@ -21,14 +21,14 @@ async function readJSON(fetchImpl, url, headers = {}) {
     headers: { Accept: 'application/json', ...headers },
     redirect: 'error',
     signal: AbortSignal.timeout(12_000),
-  });
+  }).catch(() => { throw failure('NETWORK'); });
   if ([401, 403].includes(response.status)) throw failure('AUTH');
-  check(response.ok);
+  if (!response.ok) throw failure('HTTP_' + Number(response.status));
   const body = await response.text();
   if (/^\s*</.test(body) && /SERVICE_KEY_IS_NOT_REGISTERED|SERVICE_ACCESS_DENIED|EXPIRED_KEY|UNREGISTERED_IP|<returnReasonCode>(?:20|30|31|32)<\//i.test(body)) {
     throw failure('AUTH');
   }
-  return JSON.parse(body);
+  try { return JSON.parse(body); } catch { throw failure('FORMAT'); }
 }
 
 function number(value, min = 0, isRate = false) {
@@ -66,11 +66,12 @@ async function fromKrx(fetchImpl, key, day, markets) {
     const data = await readJSON(fetchImpl, url, { AUTH_KEY: key });
     if (['401', '403'].includes(String(data.respCode))) throw failure('AUTH');
     const rows = data.OutBlock_1;
-    check(Array.isArray(rows));
+    if (!Array.isArray(rows)) throw failure('SCHEMA');
     if (!rows.length) return [];
     for (const row of rows) {
-      check(row.MKT_NM === market);
-      stocks.push(quote(row, 'KRX', day, market, key));
+      if (row.MKT_NM !== market) throw failure('MARKET_' + market);
+      try { stocks.push(quote(row, 'KRX', day, market, key)); }
+      catch { throw failure('QUOTE_' + market); }
     }
   }
   return stocks;
@@ -137,12 +138,16 @@ export async function loadMarket({ env = process.env, fetchImpl = globalThis.fet
       try {
         const stocks = await load(fetchImpl, key, asOf.replaceAll('-', ''), markets);
         if (!stocks.length) continue;
-        check(new Set(stocks.map(s => s.code)).size === stocks.length);
+        if (new Set(stocks.map(s => s.code)).size !== stocks.length) throw failure('DUPLICATE');
         for (const market of markets) {
-          check(stocks.filter(s => s.market === market).length >= MIN_ROWS[market]);
+          if (stocks.filter(s => s.market === market).length < MIN_ROWS[market]) throw failure('PARTIAL');
         }
         return { asOf, source, fetchedAt: now.toISOString(), stocks };
       } catch (error) {
+        // Only controlled categories. Never log upstream bodies, URLs, quotes, or exception text.
+        const why = error?.code
+        if (typeof why === 'string' && /^(?:AUTH|NETWORK|HTTP_\d{3}|FORMAT|SCHEMA|(?:MARKET|QUOTE)_KOS(?:PI|DAQ)|DUPLICATE|PARTIAL)$/.test(why))
+          console.warn('feed_check_failed', source, why)
         // Do not retry a rejected key for every day, or log upstream exception text.
         provider.failed = error?.code === 'AUTH' ? 'AUTH' : 'UPSTREAM';
       }
