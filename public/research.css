@@ -24,7 +24,7 @@ body{
 header{background:var(--nav);border-bottom:1px solid var(--line);color:var(--night)}
 header .wrap,.wrap{width:min(1280px,92%)}
 header .top{gap:clamp(26px,5.1vw,86px);height:68px}
-header .brand,.entryCover .brand{letter-spacing:-1.05px;white-space:nowrap;font:750 24px/1 "Avenir Next",Arial,sans-serif;gap:8px}
+header .brand,.entryCover .brand{letter-spacing:-.85px;white-space:nowrap;font:700 24px/1 "Avenir Next",Arial,sans-serif;gap:8px}
 header .brand img{width:32px;height:32px}
 .top nav{gap:clamp(18px,2.35vw,40px)}
 .top nav a{letter-spacing:-.03em;font-weight:600;font-size:15px;color:var(--text);white-space:nowrap}
@@ -42,9 +42,9 @@ header .brand img{width:32px;height:32px}
 }
 [data-theme=dark] .cover::before{opacity:.6}
 .cover .wrap{padding:22px 0 19px}
-.folio{font:italic 600 14px/1.2 Georgia,"Times New Roman",serif;letter-spacing:.01em;color:var(--gold);display:flex;align-items:center;gap:8px}
+.folio{font:italic 500 14px/1.2 Georgia,"Times New Roman",serif;letter-spacing:.01em;color:var(--gold);display:flex;align-items:center;gap:8px}
 .folio i{display:inline-block;width:16px;height:13px;background:linear-gradient(110deg,var(--gold),var(--gold-line));clip-path:polygon(0 30%,24% 30%,24% 100%,0 100%,0 30%,34% 30%,34% 15%,58% 15%,58% 100%,34% 100%,34% 30%,68% 30%,68% 0,92% 0,92% 100%,68% 100%,68% 30%);transform:skewX(-13deg)}
-.edition{font:760 clamp(36px,3.25vw,48px)/1.14 "Avenir Next",Arial,sans-serif;letter-spacing:-.045em;color:var(--night);margin:8px 0 1px}
+.edition{font:700 clamp(36px,3.25vw,48px)/1.14 "Avenir Next",Arial,sans-serif;letter-spacing:-.035em;color:var(--night);margin:8px 0 1px}
 .cover .heading{margin:0;align-items:center;min-height:36px}
 .cover .titleBlock{align-items:center;gap:15px}
 .cover h1{font-size:21px;line-height:1.35;font-weight:710;letter-spacing:-.05em;color:var(--accent)}
@@ -320,6 +320,14 @@ main .reportGrid table tr .spark svg:not([hidden],#mesh,#entryWave){width:90px;h
 #localGuide:not([open]){border:none;background:transparent;padding:0 2px;box-shadow:none}
 #localGuide:not([open]) summary{width:fit-content;margin-left:auto;color:var(--muted);font-weight:530;font-size:12px}
 #localGuide:not([open])+#indexView .panel:first-child{margin-top:10px}
+@media(min-width:681px){
+  #local{display:flow-root;position:relative}
+  #localGuide:not([open]){position:absolute;right:0;top:-53px}
+  #localGuide:not([open]) summary{line-height:40px;padding-inline:6px}
+  #localGuide:not([open]) summary:hover{color:var(--accent)}
+  #localGuide:not([open])+#indexView .panel:first-child{margin-top:4px}
+  #localGuide:not([open])~#portfolioView>.row.tools{margin-top:12px}
+}
 .desk-data .directory{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:18px;background:var(--card);border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .directory .factorLink{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;border:0;margin:0;box-shadow:none;border-radius:0;padding:17px 19px;gap:11px}
 .directory .factorLink+.factorLink{border-left:1px solid var(--line)}
@@ -376,7 +384,7 @@ footer{line-height:1.7;color:var(--muted)}
   .top nav{gap:10px}
   .top .brand img{width:27px;height:27px}
   .cover .wrap{padding:16px 0 12px}
-  .cover::before{width:69%;background-size:auto 100%;background-position:64% 50%;opacity:.86;mask-image:linear-gradient(to right,transparent,#000 60%)}
+  .cover::before{width:69%;background-size:auto 100%;background-position:64% 50%;opacity:.86;mask-image:linear-gradient(to right,transparent 7%,#000 69%)}
   .folio{font-size:12px;gap:6px}
   .folio i{width:13px;height:11px}
   .edition{font-size:31px;margin:6px 0 4px}
@@ -404,6 +412,7 @@ footer{line-height:1.7;color:var(--muted)}
   footer{overflow-wrap:anywhere}
 }
 @media(max-width:505px){
+  .desk-data .cover .titleBlock{display:flex;flex-wrap:wrap;row-gap:4px}
   .cover .heading #markets{width:100%;margin-top:3px}
   .desk-index .cover:has(#markets:not([hidden]))::before{bottom:40px}
   .desk-index .cover .asof{line-height:1.4}
