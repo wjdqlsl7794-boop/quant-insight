@@ -65,3 +65,13 @@ test('public access works with no password and rejects every private fallback',a
   assert.deepEqual(await call('/api/public?admin=1'),{code:503,body:{error:'UPSTREAM'}})
   assert.equal(privateCalls,0)
 })
+test('accept reviewed AIK terms v1.2 but keep schema guards and reject future terms',()=>{
+  const raw=sample()
+  raw.license.id='aiksd-public-1.2'
+  assert.equal(normalizePublic(raw,date).stocks.length,2200)
+  raw.items[1].종목코드='000000'
+  assert.throws(()=>normalizePublic(raw,date))
+  const changed=sample()
+  changed.license.id='aiksd-public-1.3'
+  assert.throws(()=>normalizePublic(changed,date))
+})
