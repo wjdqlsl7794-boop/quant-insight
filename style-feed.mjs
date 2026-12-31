@@ -1,7 +1,7 @@
 // Private KRX snapshots for the API holder. No public fallback, disk export,
 // or arbitrary date/API parameters. HTTP reads require the owner session.
 import { slot } from './market-store.mjs'
-import { styleName } from './public/style-names.js'
+import { styleName, styleGroup } from './public/style-names.js'
 
 const ENDPOINTS = {
   KOSPI: 'idx/kospi_dd_trd',
@@ -36,7 +36,7 @@ function num(input, min = 0) {
   return value
 }
 
-function quotes(rows, market, day, key) {
+function quotes(rows, market, day, key, historical = false) {
   const etf = market === 'ETF'
   function label(value) {
     if (typeof value !== 'string' || !value.trim() || value.length > 200 ||
@@ -56,16 +56,21 @@ function quotes(rows, market, day, key) {
     const close = num(etf ? row.TDD_CLSPRC : row.CLSPRC_IDX)
     // Missing prices are never converted to zeros or carried forward.
     if (!close) continue
-    const rate = num(row.FLUC_RT, -100)
+    const underlying = etf && row.IDX_IND_NM && row.IDX_IND_NM !== '-' ? label(row.IDX_IND_NM) : null
     const item = {
-      kind: etf ? 'etf' : 'index', market, code, name, style: styleName(name),
-      close, rate: rate === null ? null : rate / 100,
-      cap: num(row.MKTCAP), value: num(row.ACC_TRDVAL),
+      market, code, name, style: styleName(name, underlying), close,
+    }
+    if (!historical) {
+      const rate = num(row.FLUC_RT, -100)
+      item.kind = etf ? 'etf' : 'index'
+      item.rate = rate === null ? null : rate / 100
+      item.cap = num(row.MKTCAP)
+      item.value = num(row.ACC_TRDVAL)
     }
     if (etf) {
       item.nav = num(row.NAV)
       item.premium = ratio(close, item.nav)
-      item.underlying = row.IDX_IND_NM && row.IDX_IND_NM !== '-' ? label(row.IDX_IND_NM) : null
+      item.underlying = underlying
     } else if (market === 'KOSPI' && /^(코스피|KOSPI)(지수)?$/.test(normalized)) {
       if (benchmark) fail('UPSTREAM')
       benchmark = item
@@ -74,6 +79,35 @@ function quotes(rows, market, day, key) {
   }
   if (rows.length && (!byCode.size || (market === 'KOSPI' && !benchmark))) fail('UPSTREAM')
   return { byCode, benchmark }
+}
+
+async function readQuotes(fetchImpl, key, market, asOf, deadline, historical = false) {
+  const date = asOf.replaceAll('-', '')
+  const url = 'https://data-dbg.krx.co.kr/svc/apis/' + ENDPOINTS[market] + '?basDd=' + date
+  const response = await fetchImpl(url, {
+    headers: { Accept: 'application/json', AUTH_KEY: key }, redirect: 'error',
+    credentials: 'omit', cache: 'no-store',
+    signal: AbortSignal.any([deadline, AbortSignal.timeout(10_000)]),
+  })
+  if ([401, 403].includes(response.status)) fail('AUTH')
+  if (response.status === 429) fail('LIMIT')
+  if (!response.ok) fail('UPSTREAM')
+  const data = await response.json()
+  if (['401','403'].includes(String(data.respCode))) fail('AUTH')
+  if (String(data.respCode) === '429') fail('LIMIT')
+  return quotes(data.OutBlock_1, market, date, key, historical)
+}
+
+// Only a successful empty KOSPI response means a non-session. Other
+// series must match its date even if their own history has a gap.
+async function session(start, read) {
+  for (let d = start; d > start - 14 * DAY; d -= DAY) {
+    if (new Date(d).getUTCDay() % 6 === 0) continue
+    const asOf = format(d)
+    const KOSPI = await read('KOSPI', asOf)
+    if (KOSPI.benchmark) return { asOf, KOSPI }
+  }
+  fail('EMPTY')
 }
 
 function combine(latest, history, fetchedAt, errors) {
@@ -112,39 +146,15 @@ export function styleFeed({ env = process.env, fetchImpl = globalThis.fetch, clo
     async function read(market, asOf) {
       if (denied.has(market)) fail('AUTH')
       if (deadline.aborted || ++calls > 32 || ++used > 128) fail('UPSTREAM')
-      const date = asOf.replaceAll('-', '')
-      const url = 'https://data-dbg.krx.co.kr/svc/apis/' + ENDPOINTS[market] + '?basDd=' + date
-      const response = await fetchImpl(url, {
-        headers: { Accept: 'application/json', AUTH_KEY: key }, redirect: 'error',
-        credentials: 'omit', cache: 'no-store',
-        signal: AbortSignal.any([deadline, AbortSignal.timeout(10_000)]),
-      })
-      if ([401, 403].includes(response.status)) {
-        denied.add(market)
-        fail('AUTH')
+      try {
+        return await readQuotes(fetchImpl, key, market, asOf, deadline)
+      } catch (e) {
+        if (reason(e) === 'AUTH') denied.add(market)
+        throw e
       }
-      if (!response.ok) fail('UPSTREAM')
-      const data = await response.json()
-      if (['401','403'].includes(String(data.respCode))) {
-        denied.add(market)
-        fail('AUTH')
-      }
-      return quotes(data.OutBlock_1, market, date, key)
     }
 
-    // Only a successful empty KOSPI response means a non-session. Other
-    // series must match its date even if their own history has a gap.
-    async function session(start) {
-      for (let d = start; d > start - 14 * DAY; d -= DAY) {
-        if (new Date(d).getUTCDay() % 6 === 0) continue
-        const asOf = format(d)
-        const KOSPI = await read('KOSPI', asOf)
-        if (KOSPI.benchmark) return { asOf, KOSPI }
-      }
-      fail('EMPTY')
-    }
-
-    const latest = await session(Date.parse(day) - DAY)
+    const latest = await session(Date.parse(day) - DAY, read)
     const errors = {}, history = {}
     const others = ['KRX', 'KOSDAQ', 'ETF']
     async function fill(target, market) {
@@ -159,7 +169,7 @@ export function styleFeed({ env = process.env, fetchImpl = globalThis.fetch, clo
     await Promise.all(others.map(market => fill(latest, market)))
     for (const term of TERMS) {
       try {
-        history[term] = await session(minusMonths(latest.asOf, term))
+        history[term] = await session(minusMonths(latest.asOf, term), read)
       } catch (e) {
         if (reason(e) === 'AUTH') throw e
         errors.KOSPI = reason(e)
@@ -205,6 +215,176 @@ export function styleFeed({ env = process.env, fetchImpl = globalThis.fetch, clo
       }
       if (pending) await pending
       return { snapshot, error }
+    },
+  }
+}
+
+// Owner-initiated historical batches only. No timer, file, session token or
+// arbitrary API/date selector. 2015-12 provides the base for January 2016.
+const OTHER_INDICES = ['KOSDAQ','KRX']
+const HISTORY_GROUPS = new Set(['규모','순수스타일','시장대표','전략'])
+const MAX_CALLS_PER_DAY = 600
+const MAX_CALLS_PER_BATCH = 48
+
+function monthEnds(now) {
+  const today = new Date(now + KST)
+  const targets = []
+  for (let i = today.getUTCMonth(); ; i--) {
+    const end = Date.UTC(today.getUTCFullYear(), i, 0)
+    if (end < Date.UTC(2015, 11, 1)) return targets
+    targets.push({ month: format(end).slice(0, 7), end })
+  }
+}
+
+function monthlyReturns(targets, cache) {
+  const months = []
+  for (let i = targets.length - 1; i >= 0; i--) {
+    const { month } = targets[i]
+    const current = cache.get(month)
+    if (!current) continue
+    // Never turn a gap into a one-month return, even across batch boundaries.
+    const previous = cache.get(targets[i + 1]?.month)
+    const ref = current.KOSPI.benchmark
+    const referenceReturn = ratio(ref.close, previous?.KOSPI.benchmark.close)
+    const items = []
+    for (const market of ['KOSPI', ...OTHER_INDICES]) {
+      if (!current[market]) continue
+      for (const item of current[market].byCode.values()) {
+        const base = item === ref ? previous?.KOSPI.benchmark : previous?.[market]?.byCode.get(item.code)
+        const value = ratio(item.close, base?.close)
+        items.push({ ...item, return: value, excess: difference(value, referenceReturn) })
+      }
+    }
+    months.push({ month, asOf: current.asOf, benchmark: ref.name, items })
+  }
+  // Use one catalogue entry per historical name, keeping renames distinct.
+  // Leave room for the response wrapper below Vercel's 4.5 MB relay limit.
+  if (Buffer.byteLength(JSON.stringify(months)) < 3_500_000) return { months }
+  const positions = new Map(), catalog = []
+  for (const month of months) {
+    month.items = month.items.map(({ close, return: value, excess, ...instrument }) => {
+      const id = JSON.stringify(instrument)
+      if (!positions.has(id)) {
+        positions.set(id, catalog.length)
+        catalog.push(instrument)
+      }
+      return [positions.get(id), close, value, excess]
+    })
+  }
+  const packed = { catalog, months }
+  return Buffer.byteLength(JSON.stringify(packed)) <= 4_300_000 ? packed : null
+}
+
+export function styleHistory({ env = process.env, clock = Date.now, fetchImpl = globalThis.fetch } = {}) {
+  const key = env.KRX_API_KEY?.trim()
+  const cache = new Map(), denied = new Set()
+  let pending, snapshot, error = null, budgetDay, used = 0, nextAt = 0, recheck = false
+
+  async function update(now, day) {
+    const targets = monthEnds(now)
+    if (!targets.length) { error = 'EMPTY'; return }
+    const tomorrow = Date.parse(day) + DAY - KST
+    if (day !== budgetDay) { budgetDay = day; used = 0; denied.clear(); recheck = true }
+    const errors = Object.fromEntries([...denied].map(market => [market, 'AUTH']))
+    const deadline = AbortSignal.timeout(55_000)
+    let calls = 0, changed = false
+    async function read(market, asOf) {
+      if (used >= MAX_CALLS_PER_DAY) fail('LIMIT')
+      if (calls >= MAX_CALLS_PER_BATCH) fail('BATCH')
+      if (deadline.aborted) fail('UPSTREAM')
+      calls++; used++
+      const result = await readQuotes(fetchImpl, key, market, asOf, deadline, true)
+      if (market !== 'KOSPI' && !result.byCode.size) fail('EMPTY')
+      // Minimise retained data and the response relayed by Vercel.
+      for (const [code, item] of result.byCode) {
+        if (item !== result.benchmark && !HISTORY_GROUPS.has(styleGroup(item.style))) result.byCode.delete(code)
+      }
+      return result
+    }
+    function handle(market, e) {
+      if (e?.message === 'BATCH') return
+      if (e?.message === 'LIMIT') {
+        used = MAX_CALLS_PER_DAY
+        errors[market] = 'LIMIT'
+        return
+      }
+      errors[market] = reason(e)
+      if (errors[market] === 'AUTH') {
+        denied.add(market)
+        if (market === 'KOSPI') cache.clear()
+        else for (const entry of cache.values()) delete entry[market]
+      }
+    }
+
+    // Check the most recent completed month again on a new KST day, even
+    // after backfill. Fetch older gaps only; the other series share KOSPI's date.
+    const needsData = ({ month }) => (recheck && month === targets[0].month) || !cache.has(month) ||
+      OTHER_INDICES.some(m => !denied.has(m) && !cache.get(month)[m])
+    // Retry the newest gap, then keep moving into older months even when
+    // an optional index family suffers repeated failures.
+    const [first, ...gaps] = targets.filter(needsData)
+    const batch = first ? [first, ...gaps.filter(t => !cache.has(t.month)),
+      ...gaps.filter(t => cache.has(t.month))].slice(0, 12) : []
+    for (const target of batch) {
+      if (calls >= MAX_CALLS_PER_BATCH || used >= MAX_CALLS_PER_DAY || deadline.aborted) break
+      const old = cache.get(target.month)
+      const refresh = recheck && target === targets[0]
+      let entry = old
+      if (!entry || refresh) {
+        try {
+          const fresh = await session(target.end, read)
+          if (old && old.asOf > fresh.asOf) fail('EMPTY')
+          entry = old?.asOf === fresh.asOf ? { ...old, ...fresh } : fresh
+          cache.set(target.month, entry)
+          changed = true
+        } catch (e) {
+          handle('KOSPI', e)
+          if (reason(e) === 'EMPTY') continue
+          break
+        }
+      }
+      await Promise.all(OTHER_INDICES.map(async market => {
+        if (denied.has(market) || (!refresh && entry[market]) || errors[market] === 'UPSTREAM') return
+        try {
+          entry[market] = await read(market, entry.asOf)
+          changed = true
+        } catch (e) { handle(market, e) }
+      }))
+      if (refresh) recheck = Object.values(errors).some(code => code !== 'AUTH')
+    }
+    const remaining = targets.some(needsData)
+    const codes = Object.values(errors)
+    const complete = !remaining && !denied.size
+    error = used >= MAX_CALLS_PER_DAY && remaining ? 'LIMIT' :
+      codes.find(code => code !== 'AUTH') || (denied.has('KOSPI') ? 'AUTH' : null)
+    const finished = Number(clock())
+    if (error === 'LIMIT' || denied.has('KOSPI') || (!remaining && !error)) nextAt = tomorrow
+    else nextAt = finished + (error ? 60_000 : 1_500)
+    if (!cache.size) { snapshot = undefined; return }
+    const payload = monthlyReturns(targets, cache)
+    if (!payload) {
+      if (denied.size) snapshot = undefined
+      nextAt = tomorrow
+      error = 'SIZE'
+      return
+    }
+    snapshot = {
+      source: 'KRX', start: '2015-12', end: targets[0].month,
+      fetchedAt: changed || !snapshot ? new Date(finished).toISOString() : snapshot.fetchedAt,
+      complete, loaded: payload.months.length, total: targets.length, errors, ...payload,
+    }
+  }
+
+  return {
+    async get() {
+      if (!key) return { snapshot: undefined, error: 'SETUP' }
+      const now = Number(clock()), day = format(now + KST)
+      if (!pending && (budgetDay !== day || now >= nextAt)) {
+        pending = update(now, day).finally(() => { pending = null })
+      }
+      if (pending) await pending
+      const retryAfterMs = snapshot?.complete && !error ? 0 : Math.max(0, nextAt - Number(clock()))
+      return { snapshot: snapshot && { ...snapshot, retryAfterMs }, error }
     },
   }
 }

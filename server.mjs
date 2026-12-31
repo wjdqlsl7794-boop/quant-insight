@@ -1,4 +1,4 @@
-import {styleFeed} from './style-feed.mjs'
+import {styleFeed,styleHistory} from './style-feed.mjs'
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {createHmac, timingSafeEqual} from 'node:crypto'
@@ -17,7 +17,7 @@ const publicFiles = new Map([
   ['/regime.html', ['regime.html','text/html']], ['/regime.css',['regime.css','text/css']],
   ...['regime','regime-model','regime-input'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ['/styles.html',['styles.html','text/html']], ['/research.css',['research.css','text/css']],
-  ...['research','styles','style-names','quant-stats','style-stats','brief'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
+  ...['research','styles','style-names','quant-stats','style-stats','brief','rotation','rotation-store','rotation-view','leg-data','leg-view'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ['/model.js', ['model.js','text/javascript']]
 ])
 const safeEqual = (a, b) => {
@@ -35,7 +35,7 @@ function session(password, secure) {
   const val = password ? expires + '.' + sign(password, expires) : ''
   return 'port_sid=' + val + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (password ? sessionAge : 0) + (secure ? '; Secure' : '')
 }
-export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed(), insights=insightsStore({env}), styles=styleFeed({env,log:console.info})}={}) {
+export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed(), insights=insightsStore({env}), styles=styleFeed({env,log:console.info}), history=styleHistory({env})}={}) {
   const pass = env.PORT_PASSWORD || ''
   const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
   const loginReady = pass.trim().length >= 16 && !['KRX_API_KEY','DATA_GO_KR_KEY','FRED_API_KEY',
@@ -73,7 +73,7 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
         if (snapshot?.source !== 'AIK') return json(503,{error:'UPSTREAM'})
         return json(200,{...snapshot,warning:error || null})
       }
-      if (!['/api/market','/api/refresh','/api/styles'].includes(path)) return json(404,{error:'NOT_FOUND'})
+      if (!['/api/market','/api/refresh','/api/styles','/api/style-history'].includes(path)) return json(404,{error:'NOT_FOUND'})
       if (!feedReady) return json(503,{error:'SETUP'})
       if (path === '/api/refresh' && method === 'GET') {
         if (import.meta.main) void insights.warm()
@@ -83,10 +83,10 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
         return json(200,{ok:true,source,asOf,fetchedAt,count:stocks.length})
       }
       if (!loginReady) return json(503,{error:'ACCESS_SETUP'})
-      if (path === '/api/styles') {
+      if (path === '/api/styles' || path === '/api/style-history') {
         if (method !== 'GET') return json(405,{error:'METHOD'})
         if (!valid(headers.cookie, pass)) return json(401,{error:'LOGIN'})
-        const {snapshot,error}=await styles.get()
+        const {snapshot,error}=await (path==='/api/style-history'?history:styles).get()
         return snapshot ? json(200,{...snapshot,warning:error||null}) : json(503,{error:error||'UPSTREAM'})
       }
       if (path !== '/api/market' || !['GET','POST','DELETE'].includes(method)) return json(405,{error:'METHOD'})
