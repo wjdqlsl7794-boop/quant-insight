@@ -1,5 +1,5 @@
 // Private KRX snapshots for the API holder. No public fallback, disk export,
-// or arbitrary date/API parameters. The route must check the owner's session.
+// or arbitrary date/API parameters. HTTP reads require the owner session.
 import { slot } from './market-store.mjs'
 import { styleName } from './public/style-names.js'
 
@@ -98,7 +98,7 @@ function combine(latest, history, fetchedAt, errors) {
   return { source: 'KRX', asOf: latest.asOf, fetchedAt, bases, items, errors }
 }
 
-export function styleFeed({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now } = {}) {
+export function styleFeed({ env = process.env, fetchImpl = globalThis.fetch, clock = Date.now, log = () => {} } = {}) {
   const key = env.KRX_API_KEY?.trim()
   const denied = new Set()
   let snapshot, error = null, pending, attempted = -Infinity
@@ -179,9 +179,17 @@ export function styleFeed({ env = process.env, fetchImpl = globalThis.fetch, clo
       if (snapshot && next.asOf < snapshot.asOf) fail('EMPTY')
       snapshot = next
       error = null
+      // Only aggregate telemetry in operator logs. Never log provider payloads.
+      const counts = Object.keys(ENDPOINTS).map(market => {
+        const rows = next.items.filter(row => row.market === market)
+        return market + '=' + rows.length + (next.errors[market] ? '-' + next.errors[market] : '')
+      })
+      const full = next.items.filter(row => TERMS.every(t => Number.isFinite(row.returns[t]))).length
+      log('style_snapshot', next.asOf, ...counts, 'full=' + full)
     } catch (e) {
       error = reason(e)
       if (error === 'AUTH') snapshot = undefined
+      log('style_failed', error)
     }
   }
 

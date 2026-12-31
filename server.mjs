@@ -35,7 +35,7 @@ function session(password, secure) {
   const val = password ? expires + '.' + sign(password, expires) : ''
   return 'port_sid=' + val + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (password ? sessionAge : 0) + (secure ? '; Secure' : '')
 }
-export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed(), insights=insightsStore({env}), styles=styleFeed({env})}={}) {
+export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed(), insights=insightsStore({env}), styles=styleFeed({env,log:console.info})}={}) {
   const pass = env.PORT_PASSWORD || ''
   const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
   const loginReady = pass.trim().length >= 16 && !['KRX_API_KEY','DATA_GO_KR_KEY','FRED_API_KEY',
@@ -139,10 +139,18 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
     if (!loginReady) console.info('admin_disabled', !pass.trim() ? 'unset' : pass.trim().length < 16 ? 'too_short' : 'use_distinct_password')
   })
   if (import.meta.main) {
-    const timer=setInterval(()=>insights.warm(),15*60000)
+    // The existing Render service can prefetch independently of the admin UI.
+    // Style reads share the KST cache and never block market or macro responses.
+    const warmResearch=()=>{
+      void insights.warm()
+      if (env.RENDER && env.KRX_API_KEY?.trim()) {
+        void styles.get().catch(()=>console.warn('style_failed','UPSTREAM'))
+      }
+    }
+    const timer=setInterval(warmResearch,15*60000)
     timer.unref()
     web.once('close',()=>clearInterval(timer))
-    web.once('listening',()=>insights.warm())
+    web.once('listening',warmResearch)
   }
   if (feedReady) {
     const interval = setInterval(()=>store.get(), 60000)
