@@ -9,7 +9,7 @@ import {openFeed} from './open-feed.mjs'
 
 const publicFiles = new Map([
   ['/', ['index.html','text/html']], ['/admin', ['index.html','text/html']], ['/app.js', ['app.js','text/javascript']],
-  ['/ui.css', ['ui.css','text/css']], ['/logo.svg', ['logo.svg','image/svg+xml']],
+  ['/ui.css', ['ui.css','text/css']], ['/logo.svg', ['logo.svg','image/svg+xml']], ['/cover.svg', ['cover.svg','image/svg+xml']],
   ['/data.html', ['data.html','text/html']], ['/data.css', ['data.css','text/css']],
   ['/data.js', ['data.js','text/javascript']], ['/history.js', ['history.js','text/javascript']],
   ['/factors.html', ['factors.html','text/html']], ['/factors.css', ['factors.css','text/css']],
