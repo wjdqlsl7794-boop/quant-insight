@@ -16,7 +16,8 @@ function numeric(value, min = 0, decimal = false) {
 }
 
 export function normalizePublic(data, now = new Date()) {
-  check(data?.license?.id === 'aiksd-public-1.1')
+  // Keep the allowlist explicit. Review terms before admitting another version.
+  check(['aiksd-public-1.1','aiksd-public-1.2'].includes(data?.license?.id))
   const day = data.basDt ?? data.as_of
   check(typeof day === 'string' && /^20\d{6}$/.test(day))
   const asOf = day.slice(0,4) + '-' + day.slice(4,6) + '-' + day.slice(6)
