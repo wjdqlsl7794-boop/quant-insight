@@ -22,7 +22,16 @@ async function readJSON(fetchImpl, url, headers = {}) {
     redirect: 'error',
     signal: AbortSignal.timeout(12_000),
   }).catch(() => { throw failure('NETWORK'); });
-  if ([401, 403].includes(response.status)) throw failure('AUTH');
+  if ([401, 403].includes(response.status)) {
+    if (headers.AUTH_KEY) {
+      const reason = await response.text().catch(() => '');
+      const kind = /unauthorized\s+key/i.test(reason) ? 'KEY' :
+        /unauthorized\s+api\s+call/i.test(reason) ? 'PERMISSION' :
+        /^\s*</.test(reason) ? 'HTML' : 'OTHER';
+      console.warn('krx_denied', url.includes('stk_bydd_trd') ? 'KOSPI' : 'KOSDAQ', response.status, kind);
+    }
+    throw failure('AUTH');
+  }
   if (!response.ok) throw failure('HTTP_' + Number(response.status));
   const body = await response.text();
   if (/^\s*</.test(body) && /SERVICE_KEY_IS_NOT_REGISTERED|SERVICE_ACCESS_DENIED|EXPIRED_KEY|UNREGISTERED_IP|<returnReasonCode>(?:20|30|31|32)<\//i.test(body)) {
@@ -64,7 +73,11 @@ async function fromKrx(fetchImpl, key, day, markets) {
   for (const market of markets) {
     const url = KRX + ENDPOINT[market] + '?basDd=' + day;
     const data = await readJSON(fetchImpl, url, { AUTH_KEY: key });
-    if (['401', '403'].includes(String(data.respCode))) throw failure('AUTH');
+    if (['401', '403'].includes(String(data.respCode))) {
+      console.warn('krx_denied', market, Number(data.respCode),
+        /unauthorized\s+key/i.test(data.respMsg) ? 'KEY' : /unauthorized\s+api\s+call/i.test(data.respMsg) ? 'PERMISSION' : 'OTHER');
+      throw failure('AUTH');
+    }
     const rows = data.OutBlock_1;
     if (!Array.isArray(rows)) throw failure('SCHEMA');
     if (!rows.length) return [];

@@ -5,10 +5,7 @@
   "installCommand": "",
   "buildCommand": "",
   "functions": { "api/*.js": { "maxDuration": 180 } },
-  "crons": [
-    { "path": "/api/refresh", "schedule": "20 23 * * 0-5" },
-    { "path": "/api/refresh", "schedule": "35 4 * * 1-5" }
-  ],
+  "env": { "RENDER_ORIGIN": "https://port-kr-market.onrender.com" },
   "headers": [
     {
       "source": "/(.*)",
