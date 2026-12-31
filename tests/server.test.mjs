@@ -117,8 +117,8 @@ async function client(t, config = {}) {
   };
 }
 
-test('missing API keys or weak password fail closed, health still works', async t => {
-  for (const incomplete of [{}, { PORT_PASSWORD: env.PORT_PASSWORD }, { ...env, PORT_PASSWORD: 'short' }]) {
+test('missing API keys fail closed, health still works', async t => {
+  for (const incomplete of [{}, { PORT_PASSWORD: env.PORT_PASSWORD }, { ...env, KRX_API_KEY: ' ' }]) {
     let calls = 0;
     const request = await client(t, { env: incomplete, load: async () => { calls++; } });
     assert.deepEqual((await request('/healthz')).body, { ok: true });
@@ -131,13 +131,31 @@ test('missing API keys or weak password fail closed, health still works', async 
   }
 });
 
+test('collection runs with a valid feed but cannot disclose quotes before access is configured', async t => {
+  for (const password of ['', 'short', '                    ', 'dummy-test-only-key']) {
+    let calls = 0;
+    const request = await client(t, { env: { PORT_PASSWORD: password, KRX_API_KEY: 'dummy-test-only-key' },
+      load: async now => { calls++; return snapshot(now); } });
+    for (const method of ['GET','POST','DELETE']) {
+      const result = await request('/api/market', {method, body:{password}});
+      assert.equal(result.status, 503);
+      assert.deepEqual(result.body, {error:'ACCESS_SETUP'});
+    }
+    const result = await request('/api/refresh');
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, {ok:true,source:'KRX',asOf:'2026-12-24',count:1,fetchedAt:result.body.fetchedAt});
+    assert.ok(Number.isFinite(Date.parse(result.body.fetchedAt)));
+    assert.equal((await request('/api/refresh')).status,200);
+    assert.equal(calls,1);
+  }
+});
+
 test('public health and refresh expose no market data; no private files served', async t => {
   const request = await client(t);
-  for (const path of ['/healthz', '/api/refresh']) {
-    const result = await request(path);
-    assert.equal(result.status, 200);
-    assert.deepEqual(result.body, { ok: true });
-  }
+  assert.deepEqual((await request('/healthz')).body,{ok:true});
+  const refreshed=await request('/api/refresh');
+  assert.equal(refreshed.status,200);
+  assert.deepEqual(Object.keys(refreshed.body).sort(),['asOf','count','fetchedAt','ok','source']);
   for (const path of ['/.env', '/server.mjs', '/market.json', '/data/market.json', '/feed.mjs']) {
     assert.equal((await request(path)).status, 404);
   }
@@ -186,7 +204,7 @@ test('a failed initial load reports only a safe status', async t => {
   const request = await client(t, { load: async () => { throw new Error(env.KRX_API_KEY); } });
   const health = await request('/api/refresh');
   assert.equal(health.status, 503);
-  assert.deepEqual(health.body, { ok: false });
+  assert.deepEqual(health.body, { ok: false, error:'UPDATE' });
   const login = await request('/api/market', { method: 'POST', body: { password: env.PORT_PASSWORD } });
   assert.equal(login.status, 503);
   assert.deepEqual(login.body, { error: 'UPDATE' });
