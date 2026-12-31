@@ -18,7 +18,7 @@
 <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
 <symbol id="gear" viewBox="0 0 24 24"><path d="M2 7h5m4 0h11M2 17h11m4 0h5"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
 </svg>
-<section id="entry" aria-label="QuantPort 접속">
+<section id="entry" aria-label="QuantPort 관리자 접속" hidden>
   <div class="entryCard">
     <div class="entryCover">
       <div class="brand"><img src="/logo.svg" alt="" width="40" height="40">QuantPort</div>
@@ -36,27 +36,28 @@
         <button class="primary">로그인</button>
       </form>
       <button id="recheck" hidden>다시 확인</button>
-      <p class="entrySchedule">자동 갱신 · 한국시간 기준<br>월–토 08:20 &nbsp; / &nbsp; 월–금 13:35</p>
+      <p class="entrySchedule"><a href="/" class="backLink">← 공개 시장 현황으로 돌아가기</a><br>KRX 자동 갱신 · 월–토 08:20 &nbsp; / &nbsp; 월–금 13:35</p>
     </div>
   </div>
 </section>
-<div id="workspace" hidden>
+<div id="workspace">
 <header><div class="wrap top">
 <a class="brand" href="#market"><img src="/logo.svg" alt="" width="35" height="35">QuantPort</a>
 <nav aria-label="화면 선택"><a href="#market">시장 현황</a><a href="#portfolio">내 포트폴리오</a><a href="#watch">관심 종목</a></nav>
-<div class="topright"><span id="state" class="pill">연결 확인 중</span><button id="settings" title="데이터 연결" class="icon" aria-label="데이터 연결"><svg><use href="#gear"/></svg></button></div>
+<div class="topright"><span id="state" class="pill">연결 확인 중</span><button id="settings" title="데이터 연결" class="icon" aria-label="데이터 연결"><svg><use href="#gear"/></svg></button><a id="mode" href="/admin">관리자</a></div>
 </div></header>
 <main class="wrap">
 <div class="heading">
   <div><h1 id="title">시장 현황</h1><div id="date" class="muted">일별 종가를 확인하고 있습니다.</div></div>
-  <div class="buttons"><button id="refresh"><svg><use href="#reload"/></svg>새로고침</button><button id="export"><svg><use href="#download"/></svg>CSV 저장</button></div>
+  <div class="buttons"><button id="refresh" aria-label="새로고침"><svg><use href="#reload"/></svg>새로고침</button><button id="export" aria-label="CSV 저장" hidden><svg><use href="#download"/></svg>CSV 저장</button></div>
 </div>
 <div id="notice" hidden><span></span><button id="noticeAction"></button></div>
-<section class="summary" aria-label="요약">
+<section id="fetching" role="status"><span></span><b>코스피·코스닥 종가를 불러오고 있습니다.</b></section>
+<section class="summary" aria-label="요약" hidden>
   <article class="hero"><svg id="mesh" aria-hidden="true" viewBox="0 0 600 248" preserveAspectRatio="none"></svg><div id="stats"></div></article>
   <article class="distribution"><div class="charthead"><h2 id="chartTitle">등락률 분포</h2><span id="median"></span></div><div id="bars"></div></article>
 </section>
-<section class="panel">
+<section class="panel" hidden>
 <div class="controls">
   <h2 id="tableTitle">전체 종목</h2><small id="count"></small>
   <div id="markets" class="tabs"><button data-market="ALL">전체</button><button data-market="KOSPI">KOSPI</button><button data-market="KOSDAQ">KOSDAQ</button></div>
@@ -66,14 +67,15 @@
 <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
 <div class="pagination"><span id="range"></span><div id="pages"></div></div>
 </section>
-<footer><span id="source"></span><span>QuantPort &nbsp; / &nbsp; KST 기준</span></footer>
+<footer><div><span id="source"></span><div id="credit">자료 <a href="https://aikstockdata.com/" target="_blank" rel="noopener noreferrer">한국주식데이터(aikstockdata.com)</a> · 원천 금융감독원 DART 및 금융위원회 공공데이터포털 · <a href="https://aikstockdata.com/licenses/aiksd-public-1.1.txt" target="_blank" rel="noopener noreferrer">비영리 이용 조건</a></div></div><span>QuantPort &nbsp; / &nbsp; KST 기준</span></footer>
 </main>
 </div>
 <dialog id="connect">
 <div class="dialogTop"><h2>데이터 연결</h2><button class="close icon" aria-label="닫기">×</button></div>
 <p id="detail"></p>
 <button id="logout" hidden>로그아웃</button>
-<p class="muted">수집 시도 시간은 월~토 08:20, 월~금 13:35입니다. 데이터가 발표되지 않은 날에는 이전 거래일 종가가 표시됩니다.</p>
+<p id="privateStatus" class="muted"></p>
+<p id="schedule" class="muted">관리자용 KRX 수집 시간은 월~토 08:20, 월~금 13:35입니다.</p>
 </dialog>
 <dialog id="editor">
 <div class="dialogTop"><h2 id="security"></h2><button class="close icon" aria-label="닫기">×</button></div>

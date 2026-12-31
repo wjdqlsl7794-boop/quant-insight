@@ -40,6 +40,16 @@ nav a{height:100%;display:flex;align-items:center;position:relative;font-weight:
 nav a[aria-current]{color:var(--ink)}
 nav a[aria-current]:after{content:"";position:absolute;bottom:-1px;height:3px;background:var(--ink);width:100%;border-radius:3px}
 .topright{margin-left:auto;gap:12px}
+#mode{display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:620;min-height:35px;border:1px solid var(--line);padding:0 14px;border-radius:10px;white-space:nowrap}
+#mode:hover{background:var(--bg)}
+.backLink,#credit a{color:#33578a;text-decoration:underline;text-underline-offset:3px}
+.backLink{display:inline-block;margin-bottom:6px}
+#credit{margin-top:5px;line-height:1.7}
+#fetching{display:flex;align-items:center;justify-content:center;gap:12px;border-radius:18px;border:1px solid var(--line);background:white;padding:28px;min-height:245px;color:var(--muted)}
+#fetching span{display:block;width:20px;height:20px;border:2px solid var(--line);border-top-color:#35538b;animation:spin 1s linear infinite;border-radius:100%}
+@media(max-width:900px){.top{gap:22px}.topright{gap:4px}nav{gap:22px}}
+@media(max-width:780px){#mode{padding:0 9px;font-size:12px}.topright .pill{font-size:11px;padding:5px 8px}}
+@media(max-width:410px){.topright .pill{display:none}.top .brand{font-size:22px}.top nav{gap:20px}.top nav a{font-size:13px}}
 .pill{color:#91600d;font-size:12px;font-weight:650;border-radius:20px;padding:6px 11px;background:#fff4db}
 .pill:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:currentColor;vertical-align:1px}
 .pill.ok{background:#e5f6eb;color:#16784a}

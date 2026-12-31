@@ -10,16 +10,18 @@ const day = x=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'num
 const won = x=>x>=1e12?(x/1e12).toFixed(2)+'조':n(Math.round(x/1e8))+'억'
 const pages={market:'시장 현황',portfolio:'내 포트폴리오',watch:'관심 종목'}
 const offline=location.protocol==='file:'
+const admin=!offline && /^\/admin\/?$/.test(location.pathname)
+const publicView=!admin&&!offline
 const demo=offline?sample():{stocks:[]}
 let data=demo, market='ALL', view='market', term='', bin=null, page=1, size=15
 let field='value', desc=true, visible=[], editing, busy=false, toastId, issue='LOADING'
 const local=()=> data===demo
-const key=()=> 'port.v1.' + (local()?'sample':'personal')
+const key=()=> 'port.v1.' + (offline?'sample':admin?'personal':'public')
 let weights={}, watch=new Set()
 const messages={
   SETUP:'서버의 데이터 연결 설정을 확인해 주세요.',
-  ACCESS_SETUP:'Render에서 접속용 PORT_PASSWORD를 설정한 후 다시 확인해 주세요. 거래소 인증키와는 다른 비밀번호를 사용하세요.',
-  LOGIN:'개인 포트폴리오와 국내 주식 종가를 확인하세요.',
+  ACCESS_SETUP:'관리자 로그인이 아직 활성화되지 않았습니다. 공개 시장 현황은 로그인 없이 이용할 수 있습니다.',
+  LOGIN:'관리자 전용 KRX 시세와 수집 설정을 확인하세요.',
   LIMIT:'인증 시도가 많습니다. 1분 뒤 다시 시도해 주세요.',
   PASSWORD:'접속 비밀번호가 일치하지 않습니다.',
   AUTH:'원천 데이터 인증이 거절되었습니다. 키 유효기간과 API별 승인 상태를 확인해 주세요.',
@@ -137,34 +139,51 @@ function drawTable() {
   const pagelink=(p,label,disabled)=>`<button data-page="${p}" class="${p===page?'active':''}" ${disabled?'disabled':''}>${label}</button>`
   $('#pages').innerHTML=last===1?'':pagelink(page-1,'‹',page===1)+Array.from({length:Math.min(5,last)},(_,i)=>pagelink(first+i,first+i,false)).join('')+pagelink(page+1,'›',page===last)
 }
-async function checkFeed() {
+async function checkFeed(target=$('#feedStatus')) {
   try {
-    const r=await fetch('/api/refresh',{cache:'no-store',signal:AbortSignal.timeout(155000)})
+    const r=await fetch('/api/refresh',{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(155000)})
     const result=await r.json()
-    $('#feedStatus').textContent=r.ok&&result.ok&&result.asOf
+    target.textContent=r.ok&&result.ok&&result.asOf
       ? result.source+' · '+result.asOf.replaceAll('-','.')+' 종가 · '+n(result.count)+'종목'
       : result.error==='AUTH'?'데이터 인증 확인 필요':'최신 종가 수집 대기'
-  } catch { $('#feedStatus').textContent='시세 서버 연결 대기' }
+    if(publicView) target.textContent='관리자 수집 상태  ·  '+target.textContent
+  } catch { target.textContent='시세 서버 연결 대기' }
 }
 function render() {
   const status=issue || data.warning
-  const locked=!offline&&local()
+  const locked=admin&&local()
   $('#workspace').hidden=locked
   $('#entry').hidden=!locked
   if(locked){
     const login=['LOGIN','PASSWORD','LIMIT'].includes(status)
     document.title='QuantPort · '+(login?'로그인':'연결 확인')
-    $('#entryTitle').textContent=login?'로그인':status==='LOADING'?'시장 데이터 연결 중':'연결 확인이 필요합니다'
+    $('#entryTitle').textContent=login?'관리자 로그인':status==='LOADING'?'관리자 연결 중':'관리자 설정 대기'
     $('#entryNote').textContent=messages[status]||messages.UPDATE
     $('#login').hidden=!login
     $('#recheck').hidden=login||status==='LOADING'
     if(status!=='LOADING'&&status!=='PASSWORD'&&status!=='LIMIT') checkFeed()
     return
   }
-  $('#state').textContent=local()?'예시 데이터':status?'갱신 지연':data.source==='FSC'?'금융위원회':'KRX 연결'
+  const loading=publicView&&local()
+  $('#credit').hidden=!publicView
+  $('#fetching').hidden=!loading
+  $('.summary').hidden=$('.panel').hidden=loading
+  $('#export').hidden=loading||publicView
+  $('#mode').hidden=offline
+  if(admin){$('#mode').href='/';$('#mode').textContent='공개 화면'}
+  if(loading){
+    const pending=status==='LOADING'
+    $('#state').textContent=pending?'불러오는 중':'연결 지연'
+    $('#date').textContent='코스피 · 코스닥 일별 종가'
+    $('#fetching b').textContent=pending?'종목별 종가를 불러오고 있습니다.':'공개 시세를 불러오지 못했습니다. 잠시 후 새로고침해 주세요.'
+    $('#fetching span').hidden=!pending
+    $('#notice').hidden=true
+    return
+  }
+  $('#state').textContent=local()?'예시 데이터':status?'갱신 지연':publicView?'공개 시세':data.source==='FSC'?'금융위원회':'KRX 연결'
   $('#state').classList.toggle('ok',!local()&&!status)
-  $('#date').textContent=local()?'가상 데이터 · 일별 종가 미리보기':data.asOf.replaceAll('-','.')+' 종가  ·  '+day(data.fetchedAt)+' 수집'
-  $('#source').textContent=local()?'예시 전용 · 실제 상장 종목 및 시세와 무관합니다.':
+  $('#date').textContent=local()?'가상 데이터 · 일별 종가 미리보기':data.asOf.replaceAll('-','.')+' 종가  ·  '+(publicView?'한국주식데이터 · 금융위원회':day(data.fetchedAt)+' 수집')
+  $('#source').textContent=publicView?'일별 확정 종가 기준 · 실시간 시세와 다를 수 있습니다.':local()?'예시 전용 · 실제 상장 종목 및 시세와 무관합니다.':
     (data.source==='KRX'?'출처 한국거래소 통계정보':'출처 금융위원회 주식시세정보 · 공공데이터포털')+'  ·  종가 기준, 주식 종류별 합산'
   $('#notice').hidden=!status
   $('#notice span').textContent=(messages[status]||messages.UPDATE)+(!local()?' 마지막으로 확인된 종가입니다.':status&& !['LOGIN','SETUP','LOADING','OFFLINE'].includes(status)?' 현재 예시 화면입니다.':'')
@@ -184,21 +203,29 @@ function reset() {
   render()
 }
 function connect() {
-  $('#detail').textContent=messages[issue||data.warning] || '연결됨 · 마지막 수집 '+day(data.fetchedAt)
-  $('#logout').hidden=local()
+  $('#detail').textContent=messages[issue||data.warning] || (publicView?'공개 시세 · '+data.asOf+' 종가 · '+n(data.stocks.length)+'종목':'연결됨 · 마지막 수집 '+day(data.fetchedAt))
+  if(publicView){
+    $('#schedule').textContent='공개 시세는 한국주식데이터에서 갱신하는 금융위원회 일별 종가입니다. 관리자용 KRX 원본과 기준일이 다를 수 있습니다. 관심 종목과 포트폴리오는 이 브라우저에만 저장됩니다.'
+    $('#privateStatus').textContent='관리자 수집 상태 확인 중'
+    checkFeed($('#privateStatus'))
+  }
+  $('#logout').hidden=local()||!admin
   if(!$('#connect').open) $('#connect').showModal()
 }
 async function update(method='GET',payload) {
   if (busy) return
   if(location.protocol==='file:') {issue='OFFLINE';render();connect();return}
+  if(publicView&&method!=='GET')return
+  if(publicView&&local()){issue='LOADING';render()}
   busy=true;$('#refresh').disabled=true
   $('#login button').disabled=$('#recheck').disabled=true
   const wasLocal=local()
   try {
-    const r=await fetch('/api/market',{method,headers:{'Content-Type':'application/json'},cache:'no-store',body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(155000)})
+    const r=await fetch(publicView?'/api/public':'/api/market',{method,credentials:publicView?'omit':'same-origin',headers:{'Content-Type':'application/json'},cache:'no-store',body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(155000)})
     const reply=await r.json()
     if (method==='DELETE'&&r.ok) {issue='LOGIN';data=demo;$('#connect').close()}
-    else if (r.ok&&reply.stocks?.length) {
+    else if (r.ok&&reply.stocks?.length&&(!publicView||reply.source==='AIK')) {
+      if(!wasLocal&&reply.asOf<data.asOf){issue='UPDATE';return}
       data=reply;issue=null;$('#connect').close()
       if(method==='POST')toast(data.warning?'기존 종가를 유지했습니다.':'종가 기준일 '+data.asOf)
     } else {
@@ -239,6 +266,7 @@ function apply(value) {
   toast(value?'비중을 저장했습니다.':'포트폴리오에서 편출했습니다.')
 }
 function download() {
+  if(publicView)return
   const rows=[['기준일','출처','시장','코드','종목명','종가(원)','전일대비(원)','등락률(%)','거래량(주)','거래대금(원)','시가총액(원)','비중(%)','기여도(bp)'],
     ...visible.map(s=>[data.asOf||'가상',data.source==='KRX'?'한국거래소 통계정보':local()?'예시':'금융위원회 주식시세정보',s.market,s.code,s.name,s.close,s.change,s.rate,s.volume,s.value,s.cap,s.weight,s.contribution.toFixed(3)])]
   const cell=v=>'"'+(typeof v==='string'&&/^[\s]*[=+@-]/.test(v)?"'":'')+String(v).replaceAll('"','""')+'"'
@@ -268,7 +296,7 @@ $('#login').onsubmit=e=>{e.preventDefault();const password=$('#login input').val
 $('#recheck').onclick=()=>{issue='LOADING';render();update()}
 $('#settings').onclick=$('#noticeAction').onclick=connect
 $('#logout').onclick=()=>update('DELETE')
-$('#refresh').onclick=()=>local()&&['SETUP','LOGIN','OFFLINE'].includes(issue)?connect():update('POST',{refresh:true})
+$('#refresh').onclick=()=>publicView?update():local()&&['SETUP','LOGIN','OFFLINE'].includes(issue)?connect():update('POST',{refresh:true})
 $('#export').onclick=download
 $('#query input').oninput=e=>{term=e.target.value;page=1;drawTable()}
 window.addEventListener('hashchange',reset)
@@ -278,6 +306,7 @@ window.addEventListener('keydown',e=>{
 mesh();restore();reset()
 if(location.protocol==='file:'){issue='OFFLINE';render()} else {
   update()
-  setInterval(()=>{if(!document.hidden&&!local())update()},5*60*1000)
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!local())update()})
+  const refreshVisible=()=>{if(!document.hidden&&(publicView||!local()))update()}
+  setInterval(refreshVisible,5*60*1000)
+  document.addEventListener('visibilitychange',refreshVisible)
 }
