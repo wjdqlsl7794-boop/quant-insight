@@ -258,3 +258,16 @@ test('style proxy accepts GET only, strips unrelated cookies and never forwards 
   assert.equal(calls[0].options.redirect, 'error')
   assert.equal(calls[0].options.method, 'GET')
 })
+
+test('scheduled and owner reads share one update and log aggregates only',async()=>{
+  const events=[]
+  const feed=styleFeed({env,clock,log:(...args)=>events.push(args),fetchImpl:async endpoint=>{
+    const url=new URL(endpoint),market=paths[url.pathname]
+    if(market==='ETF')return new Response('do not log this body',{status:403})
+    return response(fixture(url.searchParams.get('basDd'),market))
+  }})
+  const [warm,owner]=await Promise.all([feed.get(),feed.get()])
+  assert.equal(warm.snapshot,owner.snapshot)
+  await feed.get()
+  assert.deepEqual(events,[['style_snapshot','2026-03-31','KOSPI=2','KOSDAQ=1','KRX=1','ETF=0-AUTH','full=4']])
+})
