@@ -151,3 +151,79 @@ main .reportGrid table tr .spark svg:not([hidden],#mesh,#entryWave){width:90px;h
   .ribbon>div,.leaders>div{padding:10px}
   .ribbon strong{font-size:16px}
 }
+
+/* Korean rotation and portfolio decomposition */
+#localGuide{margin:0 0 15px;padding:12px 19px;border-top:1px solid var(--edge)}
+#localGuide summary{font-size:13px;color:var(--muted)}
+#universe .tabs{border:0;background:transparent;padding:0;gap:4px;overflow:auto}
+#universe .tabs button{height:36px;border-radius:6px;font-size:14px;padding:0 19px}
+#universe .tabs button:not([aria-pressed=true]){background:var(--card);color:var(--text);border:1px solid var(--line)}
+.rotationCards,.pairStrip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 22px 16px;gap:10px}
+.rotationCards button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;text-align:left;gap:7px 6px;height:auto;white-space:normal;
+  padding:16px 18px;color:var(--ink);border-radius:8px;background:var(--shade);border:1px solid var(--line)}
+.rotationCards button:hover{border-color:var(--accent)}
+.rotationCards button small,.rotationCards button span{grid-column:1/-1;color:var(--muted);font-size:12px;font-weight:520}
+.rotationCards button small{display:flex;gap:8px;align-items:center;font-weight:700}
+.rotationCards button small:before{content:"";height:8px;width:8px;flex:none;border-radius:50%;background:#0faf9c}
+.rotationCards button:nth-child(2) small:before{background:#5198ff}
+.rotationCards button:nth-child(3) small:before{background:#eeab33}
+.rotationCards button:nth-child(4) small:before{background:#ef6077}
+.rotationCards button em{font-style:normal;font-size:11px;margin-left:auto}
+.rotationCards button strong{font-size:clamp(16px,1.44vw,21px);font-weight:720;line-height:1.25;overflow-wrap:anywhere}
+.rotationCards button b{font-size:clamp(15px,1.35vw,20px);font-weight:680}
+.rotationCards button.picked{color:white;background:linear-gradient(115deg,#112e66,#164dc3);border-color:#2454ad;box-shadow:0 4px 10px #0736b11a}
+.rotationCards button.picked :is(small,b,span){color:#e2eeff}
+.rotationCards button.picked b{color:white}
+.insight,.compactLink{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:12px 22px;color:var(--text);font-size:13px}
+.insight b{color:var(--accent)}
+.compactLink{justify-content:flex-end}
+.insight+.row.sectionHead{padding-top:10px}
+.pairStrip{gap:0;background:var(--shade);padding:14px 0;border-radius:7px}
+.pairStrip:empty{display:none}
+.pairStrip>div{padding:0 17px}
+.pairStrip>div+div{border-left:1px solid var(--line)}
+.pairStrip small{font-size:12px;color:var(--muted)}
+.pairStrip strong{font-size:20px;display:block}
+.bucketTables{display:grid;grid-template-columns:1fr 1fr;align-items:start;margin:0 22px 15px;gap:22px}
+.bucketTables>div{min-width:0}
+.bucketTables h3{margin:0 0 10px;color:var(--text);font-size:14px}
+.bucketTables .reportGrid table tr>td:first-child{min-width:70px}
+.bucketTables .reportGrid table td:not(:first-child) small{justify-content:flex-end}
+.quintiles{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;padding:12px;background:var(--shade);border-radius:7px}
+.quintiles>div{display:flex;align-items:center;flex-direction:column;gap:3px;text-align:center;font-size:13px}
+.quintiles small{color:var(--muted)}
+.qtrack{height:74px;width:100%;position:relative}
+.qtrack:before{content:"";width:100%;height:1px;position:absolute;top:50%;left:0;background:var(--edge)}
+.qtrack i{position:absolute;width:47%;left:26%;border-radius:2px}
+#historyView select{padding:9px;margin-top:12px;background:var(--card);border:1px solid var(--line)}
+#historyView .reportGrid{max-height:620px}
+#historyView .reportGrid th{position:sticky;top:0;z-index:2}
+.desk-styles footer{line-height:1.8;display:block}
+.reportGrid table .barCell{min-width:120px;text-align:right}
+.barCell .band{height:4px;display:block;position:relative;margin-top:4px;background:var(--line);border-radius:3px}
+.band i{position:absolute;height:100%;background:currentColor;border-radius:3px}
+@media(max-width:1010px){
+  .rotationCards button{grid-template-columns:1fr;gap:3px;padding:13px}
+  .bucketTables{grid-template-columns:1fr}
+}
+@media(max-width:680px){
+  .rotationCards,.pairStrip{grid-template-columns:1fr 1fr;margin:0 12px 14px;gap:7px}
+  .rotationCards button{padding:11px 12px}
+  .rotationCards button strong{font-size:17px}
+  .rotationCards button small,.rotationCards button span{font-size:11px}
+  .rotationCards button span{letter-spacing:-.045em}
+  .pairStrip>div{padding:0 11px}
+  .pairStrip strong{font-size:16px}
+  .insight,.compactLink{margin:10px 15px;font-size:12px}
+  .bucketTables{margin:0 12px 12px}
+  .quintiles{gap:4px;padding:9px 5px}
+  .quintiles>div{font-size:11px;letter-spacing:-.04em}
+  #universe .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;width:100%}
+  #universe .tabs button{padding:0 3px;font-size:12px}
+  #localGuide{padding:11px 13px}
+  #localGuide button{font-size:12px;padding:0 8px}
+  #localGuide p{overflow-wrap:anywhere}
+  .desk-styles .sectionHead .deskTabs button{padding:0 8px}
+  .desk-factors .sectionHead .deskTabs{max-width:100%;overflow:auto}
+  .desk-factors .sectionHead .deskTabs button{font-size:11px;padding-inline:6px}
+}

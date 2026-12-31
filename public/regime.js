@@ -1,3 +1,4 @@
+import {regimeStyles} from './rotation-view.js'
 import {regimeDesk} from './research.js'
 import {KEYS,mergeInput,parseInput,template} from './regime-input.js'
 import {BLOCKS,fitModel,withRealYield,confidence,complete} from './regime-model.js'
@@ -126,6 +127,7 @@ function render() {
   catch(e){model={series:[],pending:rows};alertUser(e.message,true)}
   const old=series.at(-1)
   series=model.series
+  void regimeStyles($('#regimeStyles'),series)
   void regimeDesk($("#regimeDesk"),series)
   inputs(rows)
   const current=series.at(-1),last=rows.at(-1),prev=series.at(-2)

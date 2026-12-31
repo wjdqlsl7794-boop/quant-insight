@@ -1,3 +1,4 @@
+import {mountRotation,historyView} from './rotation-view.js'
 import {etfs,styleKey,parseStyle,performance,sizeBuckets} from './style-stats.js'
 import {horizons,group,head,node,grid,nameCell,cell,pct,difference,link,cards,ranks,spark,wealth,tint} from './research.js'
 const $=id=>document.getElementById(id)
@@ -13,13 +14,19 @@ $('theme').onclick=()=>{
   theme(document.documentElement.dataset.theme!=='dark')
   try{localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)}catch{}
 }
+const resetHistory=historyView()
+mountRotation()
 function tab(id){
-  $('universe').replaceChildren(group([['kr','한국 주식 · KRX'],['us','미국 스타일 ETF']],id,
-    k=>{location.hash=k},'투자 시장'))
+  const entries=[['index','한국 스타일'],['baskets','규모·특성'],['kr','KRX · ETF'],['us','미국 ETF']]
+  $('universe').replaceChildren(group(entries,id,k=>{location.hash=k},'스타일 자료'))
+  $('local').hidden=!['index','baskets'].includes(id)
+  $('indexView').hidden=$('size').hidden=id!=='index'
+  $('portfolioView').hidden=id!=='baskets'
   $('kr').hidden=id!=='kr'
-  $('us').hidden=id!=='us'
+  $('upload').hidden=$('us').hidden=id!=='us'
+  if(location.hash==='#files')$('localGuide').open=true
 }
-const route=()=>tab(location.hash==='#us'?'us':'kr')
+const route=()=>tab(['#us','#kr','#baskets'].includes(location.hash)?location.hash.slice(1):'index')
 addEventListener('hashchange',route)
 route()
 async function sizes(){
@@ -35,7 +42,7 @@ async function sizes(){
   }catch{$('sizeDate').textContent='공개 시세 조회 지연'}
 }
 const labels={LOGIN:'관리자 로그인 후 KRX 지수와 승인된 ETF를 조회할 수 있습니다.',AUTH:'API 승인 확인 필요',EMPTY:'관측값 없음',
-  SETUP:'KRX 연결 설정 필요',ACCESS_SETUP:'관리자 설정 필요',UPSTREAM:'수신 지연'}
+  SETUP:'KRX 연결 설정 필요',ACCESS_SETUP:'관리자 비밀번호 설정이 필요합니다. 한국 스타일과 규모·특성 자료는 로그인 없이 사용할 수 있습니다.',LIMIT:'일일 요청 한도 도달',UPSTREAM:'수신 지연'}
 const terms=['1D',...horizons.map(n=>n+'M')]
 let kind='index',relative=false,snapshot=null,limit=50
 function renderKrx(){
@@ -76,7 +83,8 @@ for(const id of ['filter','order','search'])$(id).oninput=()=>{limit=50;renderKr
 async function fetchKrx(){
   const status=$('krxStatus')
   $('retry').disabled=true
-  $('krxData').hidden=true
+  resetHistory()
+  $('historyTools').hidden=$('krxData').hidden=true
   status.textContent='KRX 사용 권한과 최신 영업일을 확인하고 있습니다.'
   try{
     const r=await fetch('/api/styles',{cache:'no-store',signal:AbortSignal.timeout(150000)})
@@ -93,7 +101,7 @@ async function fetchKrx(){
       Object.entries(d.errors).map(([key,e])=>'  ·  '+key+' '+labels[e]).join('')
     $('krxNote').textContent='시작일  '+Object.entries(d.bases).map(([n,v])=>n+' '+(v??'—')).join('  /  ')+
       '  ·  코스피 대비는 누적 수익률 차이입니다. 이름에 따른 분류이며 ETF 가격은 분배금과 분할을 조정하지 않았습니다.'
-    $('krxData').hidden=false
+    $('historyTools').hidden=$('krxData').hidden=false
     filterKrx()
   }catch{snapshot=null;status.textContent='KRX 응답 지연 · 다시 조회하세요.'}
   finally{$('retry').disabled=false}
@@ -101,7 +109,7 @@ async function fetchKrx(){
 $('retry').onclick=()=>{sizes();fetchKrx()}
 sizes();fetchKrx()
 addEventListener('pageshow',e=>{if(e.persisted)fetchKrx()})
-addEventListener('pagehide',()=>{snapshot=null;$('krxData').hidden=true;$('krxTable').replaceChildren();$('krxStatus').textContent='관리자 세션 확인 중'})
+addEventListener('pagehide',()=>{resetHistory();snapshot=null;$('historyTools').hidden=$('krxData').hidden=true;$('krxTable').replaceChildren();$('krxStatus').textContent='관리자 세션 확인 중'})
 
 let rows=[],n=3,spread=false
 const pairs=[['IVE','IVW'],['IWM','IVV'],['MTUM','SPLV'],['QUAL','VYM']]

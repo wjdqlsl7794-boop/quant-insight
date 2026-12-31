@@ -18,13 +18,13 @@ const periods=['1W','1M','3M','6M','YTD','1Y']
 const names={daily:'일별',monthly:'월별',unknown:'파일'}
 const welcome={
   'MKT-RF':['시장 초과','코스피 수익률 − 무위험수익률'],
-  SMB:['규모','소형주 평균 − 대형주 평균'],
-  HML:['가치','장부가치 대비 저평가주 − 고평가주'],
-  RMW:['수익성','(EBITDA − 이자비용) / 장부자본 상위 − 하위'],
-  CMA:['투자','총자산 증가율 하위 − 상위'],
-  MOM:['모멘텀','직전 1개월을 제외한 과거 11개월 강세주 − 약세주']
+  SMB:['규모 효과','소형주 평균 − 대형주 평균'],
+  HML:['가치 효과','장부가치 대비 저평가주 − 고평가주'],
+  RMW:['고수익성','(EBITDA − 이자비용) / 장부자본 상위 − 하위'],
+  CMA:['보수적 투자','총자산 증가율 하위 − 상위'],
+  MOM:['가격 모멘텀','직전 1개월을 제외한 과거 11개월 강세주 − 약세주']
 }
-const labelFor=code=>code+' · '+welcome[code][0]
+const labelFor=code=>welcome[code][0]+' · '+code
 for (const box of document.querySelectorAll('.glossary')) for (const code of FACTORS) {
   const div=el('div')
   div.append(el('strong',labelFor(code)),el('p',welcome[code][1],'fine'))
@@ -103,8 +103,8 @@ function rate(v,shade=false,asPct=true){
   return cell
 }
 function label(code) {
-  const node=el('td',code)
-  node.append(el('small',welcome[code][0]))
+  const node=el('td',welcome[code][0])
+  node.append(el('small',code))
   return node
 }
 function render(){
@@ -133,9 +133,9 @@ function render(){
     label(v.code),rate(v.annualReturn),pct(v.volatility,false),num(v.sharpe),rate(v.maxDrawdown),pct(v.hitRatio,false)]))
   $('#heatBasis').textContent=frequency==='daily'?'기간 내 일별 복리 · %':'공표 수익률 · %'
   $('#corrBasis').textContent=target+' · '+names[frequency]
-  table('#heat',['기준월',...FACTORS],[...m.heatmap].reverse().map(r=>[r.date,...FACTORS.map(c=>rate(r[c],true))]))
+  table('#heat',['기준월',...FACTORS.map(c=>welcome[c][0])],[...m.heatmap].reverse().map(r=>[r.date,...FACTORS.map(c=>rate(r[c],true))]))
   $('#heat').scrollTop=0
-  table('#correlation',['팩터',...FACTORS],m.correlation.map((r,i)=>[FACTORS[i],...r.map(v=>rate(v,true,false))]))
+  table('#correlation',['팩터',...FACTORS.map(c=>welcome[c][0])],m.correlation.map((r,i)=>[welcome[FACTORS[i]][0],...r.map(v=>rate(v,true,false))]))
   $('#span').textContent=m.count?m.start+' – '+m.asOf+' · '+fmt(m.count)+(frequency==='daily'?'일':'개월'):'자료 부족'
   renderPlot()
 }
@@ -147,7 +147,7 @@ for (const w of [...periods,'ALL']) {
   $('#range').append(b)
 }
 for (const code of FACTORS) {
-  const b=el('button',code)
+  const b=el('button',welcome[code][0])
   b.title=labelFor(code)
   b.style.setProperty('--series',color(code))
   b.setAttribute('aria-pressed','true')
@@ -226,7 +226,7 @@ function renderPlot(){
     marker.setAttribute('x1',px);marker.setAttribute('x2',px);marker.setAttribute('visibility','visible')
     tooltip.replaceChildren(el('strong',row.date))
     for(const k of keys) {
-      const r=el('div',k)
+      const r=el('div',welcome[k][0])
       r.style.setProperty('--series',color(k));r.append(el('b',pct(row[k])))
       tooltip.append(r)
     }

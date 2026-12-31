@@ -45,11 +45,24 @@
     <input id="file" type="file" accept=".csv,text/csv" hidden></div>
   <p role="status" id="alert"></p>
   <div class="switches" id="universe"></div>
-  <section id="kr">
+  <section id="local">
+    <details class="panel guide" id="localGuide">
+      <summary>국내 분석 자료 관리</summary>
+      <p id="krInfo" role="status"></p>
+      <p>한국 주식 국면 파일의 월말 지수와 FnGuide 모멘텀 변환 CSV, KoreaFactors 월별 구성·5분위 원본을 최대 4개까지 선택하세요. 권한이 있는 자료만 이 브라우저에 저장합니다.</p>
+      <p><a class="ref" href="https://data.koreafactors.com/ff/portfolio_returns_monthly.csv" target="_blank" rel="noreferrer">규모별 구성 CSV ↗</a>　<a class="ref" href="https://data.koreafactors.com/ff/quintile_returns_monthly.csv" target="_blank" rel="noreferrer">5분위 CSV ↗</a>　<a class="ref" href="https://www.koreafactors.com/methodology.html" target="_blank" rel="noreferrer">KoreaFactors 방법론 ↗</a></p>
+      <div class="bar"><button class="primary" id="krLoad">국내 CSV 가져오기</button><button id="krRemove" hidden>국내 분석 자료 삭제</button><input id="krFiles" type="file" accept=".csv,text/csv" multiple hidden></div>
+    </details>
+    <div id="indexView"></div>
     <section class="panel" id="size"><div class="row"><h2>국내 시가총액별 성과</h2><span id="sizeDate" class="fine">종가 확인 중</span></div>
       <div id="sizeGrid"></div>
       <p class="fine pad">코스피·코스닥 종목을 전일 추정 시가총액 순으로 3등분했습니다. 당일 시가총액을 1 + 등락률로 나눠 전일 값을 추정합니다. 상장 주식 수 변동은 반영하지 않습니다. KRX 공식 규모 지수와 구성이 다릅니다.</p>
     </section>
+
+    <div id="portfolioView" hidden></div>
+    <footer>자료　한국 주식 국면 · WMI500 · WISE · 한국거래소 통계정보 · FnGuide · <a class="ref" href="https://www.koreafactors.com/" rel="noreferrer" target="_blank">이현열의 Kimchi Data Library ↗</a> · <a class="ref" href="https://aikstockdata.com/" rel="noreferrer" target="_blank">한국주식데이터 ↗</a> · 금융위원회 공공데이터포털</footer>
+  </section>
+  <section id="kr" hidden>
     <div class="row tools"><h2>KRX 지수와 상장지수펀드</h2><button id="retry">다시 조회</button></div>
     <div class="panel" id="krxStatus" role="status">관리자 세션 확인 중</div>
     <div id="krxData" hidden>
@@ -60,6 +73,11 @@
       </div>
       <div class="panel" id="krxTable"></div><p class="fine pad" id="krxNote"></p>
     </div>
+    <section id="historyTools" hidden>
+      <div class="row tools"><h2>KRX 월말 지수와 경기국면</h2><button id="histLoad">월말 이력 불러오기</button></div>
+      <p class="fine" id="histNote" role="status"></p>
+      <div id="historyView"></div>
+    </section>
     <footer>자료　<a class="ref" href="https://aikstockdata.com/" rel="noreferrer" target="_blank">한국주식데이터 ↗</a>　금융위원회 공공데이터포털 · <a class="ref" href="https://aikstockdata.com/licenses/aiksd-public-1.2.txt" target="_blank" rel="noreferrer">비영리 이용 조건 ↗</a>　<a class="ref" href="https://openapi.krx.co.kr/" rel="noreferrer" target="_blank">한국거래소 통계정보 ↗</a></footer>
   </section>
   <section id="us" hidden>

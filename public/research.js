@@ -1,10 +1,12 @@
+import {drilldown} from './leg-view.js'
+import {readResearch} from './rotation-store.js'
 import {FACTORS} from './factor-stats.js'
 import {trailing,byRegime,readWeights} from './quant-stats.js'
 import {fitModel} from './regime-model.js'
 
 export const horizons=[1,3,6,12]
 export const phase={Recovery:'회복',Expansion:'확장',Slowdown:'둔화',Contraction:'수축'}
-export const factor={'MKT-RF':'시장 초과',SMB:'규모',HML:'가치',RMW:'수익성',CMA:'투자',MOM:'모멘텀'}
+export const factor={'MKT-RF':'시장 초과',SMB:'규모 효과',HML:'가치 효과',RMW:'고수익성',CMA:'보수적 투자',MOM:'가격 모멘텀'}
 const legs={'MKT-RF':'시장 − RF',SMB:'소형 − 대형',HML:'가치 − 성장',RMW:'고수익성 − 저수익성',CMA:'저투자 − 고투자',MOM:'강세 − 약세'}
 export const pct=(v,unit='%',signed=true)=>Number.isFinite(v)?(signed&&v>0?'+':'')+(100*v).toFixed(2)+unit:'—'
 export const difference=(a,b)=>[a,b].every(Number.isFinite)?a-b:null
@@ -126,7 +128,7 @@ function condition(panel,rows,series,weight){
     const metric=group([['mean','월평균'],['hit','적중률'],['sd','월 변동성']],stat,k=>{stat=k;draw()},'국면 통계')
     const cols=keys.map(k=>phase[k]+' · '+data[k].SMB.n+'개월')
     const table=grid('국면별 수익률과 적중률',['팩터',...cols],FACTORS.map(c=>[
-      nameCell(c,factor[c]),...keys.map(k=>{
+      nameCell(factor[c],legs[c]),...keys.map(k=>{
         const v=data[k][c]
         const td=stat==='sd'?node('td',pct(v.sd,'%',false)):cell(v[stat],'%',stat==='mean'?11:1.4,stat==='mean'?0:.5)
         td.title='평균 '+pct(v.mean)+' · 적중 '+pct(v.hit,'%',false)+' · 월 변동성 '+pct(v.sd,'%',false)
@@ -177,8 +179,9 @@ export function factorDesk(root){
     }
     const series=localRegime(),last=series.at(-1)
     const stats=Object.fromEntries(horizons.map(n=>[n,trailing(rows,n)]))
-    const board=node('section','','panel'),cond=node('section','','panel')
-    root.append(board,cond)
+    const board=node('section','','panel'),cond=node('section','','panel'),parts=node('div')
+    const files=readResearch(['portfolio','quintile']).catch(()=>null)
+    root.append(board,parts,cond)
     function draw(){
       const vw=trailing(pair.vw,period),ew=trailing(pair.ew,period)
       const matched=pair.vw.at(-1)?.date===pair.ew.at(-1)?.date
@@ -192,10 +195,11 @@ export function factorDesk(root){
       ])
       const order=[...sorted,...FACTORS.filter(c=>c!=='MKT-RF'&&!sorted.includes(c)),'MKT-RF']
       const table=grid('팩터 수익률 비교',['팩터 · 롱 − 숏','12M 추이',...horizons.map(n=>n+'M'),title+' 시총',title+' 동일', '동일 − 시총'],order.map(c=>[
-        nameCell(factor[c]+'  '+c,legs[c]),spark(Number.isFinite(stats[12][c])?wealth(rows,c):[]),
+        nameCell(factor[c],legs[c]),spark(Number.isFinite(stats[12][c])?wealth(rows,c):[]),
         ...horizons.map(n=>cell(stats[n][c],'%',n===period?2.8:0)),cell(matched?vw[c]:null),cell(matched?ew[c]:null),
         cell(matched?difference(ew[c],vw[c]):null,'%p',2.2)
       ]),2+horizons.indexOf(period))
+      files.then(v=>{if(parts.isConnected)drilldown(parts,v,pair,w,period)})
       board.replaceChildren(tiles,head('기간별 복리 수익률',group(horizons.map(n=>[n,n+'M']),period,n=>{period=n;draw()},'순위와 가중 비교 기간')),table,
         node('p','KoreaFactors  ·  '+caption+'까지 월별 공표값 기준, 최근 월은 잠정치일 수 있습니다. 가중 비교는 기준일이 일치할 때만 표시합니다. 시장 초과는 두 가중 방식에 공통이며 RF를 다시 빼지 않습니다.','fine pad'))
     }

@@ -49,7 +49,7 @@ export function trailing(rows,n) {
 // Earlier provider EOM labels include exchange holidays. The terminal month
 // can advance with every import. With no KRX holiday calendar, require its
 // last weekday (second to last in December due to the year-end closure).
-function closed(row,terminal) {
+export function closed(row,terminal) {
   if (row.complete===false) return false
   const date=new Date(row.date)
   const end=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0))
