@@ -59,7 +59,7 @@ main .panel,.summary article,.regions article,.details article{border-top:2px so
 #brief small{color:var(--accent)}
 #brief span,.ribbon span,.leaders span{font-size:12px;color:var(--muted)}
 #brief a:first-child :is(span,small),.ribbon>div:first-child :is(span,small),.desk-regime #overview>div:first-child :is(small,span){color:#d7e8ff}
-.desk-regime #overview{padding:0}
+.desk-regime #overview{padding:0;row-gap:0}
 .desk-regime #overview>div{padding:19px clamp(14px,2vw,28px);position:relative}
 .desk-regime #overview #phase{color:white}
 .desk-regime #overview strong{font-size:clamp(22px,2.1vw,31px)}
@@ -76,7 +76,7 @@ main .panel,.summary article,.regions article,.details article{border-top:2px so
 .reportGrid table tr th.focusCol{color:var(--accent);background:var(--highlight);border-bottom:2px solid var(--accent)}
 .reportGrid table tr>td:first-child{min-width:130px;font-size:13.5px}
 .reportGrid table tr>td small{font-weight:480;letter-spacing:-.015em}
-.reportGrid table tr .spark svg{width:90px;height:28px;color:var(--accent);stroke-width:1.6;display:block;margin-left:auto}
+main .reportGrid table tr .spark svg:not([hidden],#mesh,#entryWave){width:90px;height:28px;color:var(--accent);stroke-width:1.6;display:block;margin-left:auto}
 .reportGrid tr:hover td{box-shadow:inset 0 1px var(--line),inset 0 -1px var(--line)}
 #krxStatus{padding:16px 20px;font-size:13px;color:var(--muted);border-top:1px solid var(--edge)}
 #krxTable .scroll{max-height:650px}
@@ -134,7 +134,7 @@ main .panel,.summary article,.regions article,.details article{border-top:2px so
   .desk-regime #overview strong{font-size:21px}
   .reportGrid table tr>td:first-child{min-width:102px;font-size:12.5px}
   .reportGrid table tr>td small{font-size:10.5px}
-  .reportGrid table tr .spark svg{width:62px}
+  main .reportGrid table tr .spark svg:not([hidden],#mesh,#entryWave){width:62px}
   .reportGrid table tr>:first-child{z-index:1}
   .desk-styles .heading button{font-size:12px;padding-inline:9px}
   .desk-styles .bar{gap:7px}

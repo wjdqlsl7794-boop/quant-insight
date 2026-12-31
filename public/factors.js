@@ -44,7 +44,7 @@ theme.onclick=()=>{
   try {localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)} catch {}
 }
 
-let store,frequency='daily',period='1Y',model,weight='vw'
+let store,frequency='monthly',period='1Y',model,weight='vw'
 const pairs={},desk=factorDesk($('#factorDesk'))
 function applyWeight(w){
   if(w==='ew' && !Object.values(pairs).some(p=>p.ew.length)){
@@ -122,11 +122,11 @@ function render(){
     b.setAttribute('aria-pressed',String(b.dataset.period===period))
   }
   model=analyze(d.complete,frequency,period)
-  const m=model, target=period==='ALL'?'전체':period
+  const m=model, target=period==='ALL'?'전체':period==='1Y'?'12M':period
   $('#basis').textContent=d.asOf+' 기준'
   $('#updated').textContent='마지막 가져오기 '+kst(d.collected_at)+' KST · '+fmt(d.count)+'건 · 6개 공통 시작일 '+(d.complete[0]?.date??'자료 부족')
-  $('#ranked').textContent=target+' 누적 수익률 순위'
-  table('#latest',['팩터','순위',frequency==='daily'?'최근 1일':'최근 월',...periods],
+  $('#ranked').textContent=target+' · '+(frequency==='daily'?'일별 복리':'월별 공표값')+' 순위'
+  table('#latest',['팩터','순위',frequency==='daily'?'최근 1일':'최근 월',...periods.map(w=>w==='1Y'?'12M':w)],
     [...m.overview].sort((a,b)=>a.rank-b.rank).map(item=>[label(item.code),item.rank??'–',rate(item.latest),
       ...periods.map(w=>rate(item.returns[w],w===period))]))
   table('#metrics',['팩터','연율 수익률','연율 변동성','샤프지수','최대낙폭','적중률'],m.stats.map(v=>[
