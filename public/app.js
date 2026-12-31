@@ -12,6 +12,7 @@ const pages={market:'시장 현황',portfolio:'내 포트폴리오',watch:'관�
 const offline=location.protocol==='file:'
 const admin=!offline && /^\/admin\/?$/.test(location.pathname)
 const publicView=!admin&&!offline
+$('#dataLink').hidden=offline
 const demo=offline?sample():{stocks:[]}
 let data=demo, market='ALL', view='market', term='', bin=null, page=1, size=15
 let field='value', desc=true, visible=[], editing, busy=false, toastId, issue='LOADING'
@@ -363,6 +364,8 @@ function edit(code) {
   editing=code
   $('#security').textContent=stock?.name||code
   $('#code').textContent=stock?`${stock.market} · ${code} · ${n(stock.close)}원 (${signed(stock.rate)})`:'시세가 누락된 종목입니다.'
+  $('#quoteLink').hidden=local() || !stock
+  if (stock) $('#quoteLink').href='/data.html#'+encodeURIComponent(stock.code+'.'+(stock.market==='KOSDAQ'?'KQ':'KS'))
   const input=$('#weightForm input')
   input.value=weights[code]?weights[code]/10:''
   input.max=(1000-Object.entries(weights).reduce((a,[c,w])=>a+(c===code?0:w),0))/10

@@ -1,0 +1,73 @@
+#progress,.note,.credit,#analysis,.sourceRow,.symbol{font-size:12px;color:var(--muted)}
+#progress{font-size:13px}
+.regions,.details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.details{margin-top:18px;grid-template-columns:1.35fr 1fr;align-items:start}
+article{height:auto;padding:23px 25px}
+.dataHead,.metrics a,.filings a,.note,.inputs,.sourceRow,.totals{display:flex;align-items:center;gap:10px}
+.dataHead{margin-bottom:18px}
+.country{border:1px solid var(--line);background:var(--shade);padding:4px 7px;border-radius:8px;font-size:12px;font-weight:760;letter-spacing:.02em}
+.dataHead small{margin-left:auto;background:var(--shade);color:var(--muted);border-radius:7px;font-weight:620;font-size:12px;padding:4px 9px}
+.dataHead small.good{background:var(--highlight);color:var(--accent)}
+.metrics{display:flex;gap:10px}
+.metrics a{flex:1 1 0;min-width:0;flex-direction:column;align-items:flex-start;gap:4px;color:var(--muted);font-size:13px;padding-block:4px}
+.metrics strong{color:var(--ink);font-size:clamp(19px,1.9vw,26px);letter-spacing:-.055em;line-height:1.23}
+.metrics b{font-size:13px}
+.metrics time{font-size:12px;order:1}
+.note{justify-content:space-between;border-top:1px solid var(--rule);padding-top:14px;margin-top:14px}
+.credit{font-size:11.5px;margin-top:6px;overflow-wrap:anywhere;line-height:1.6}
+.empty{display:flex;flex-direction:column;align-items:flex-start;gap:12px;color:var(--muted);padding:25px 21px;border-radius:12px;background:var(--shade);line-height:1.75;font-size:14px}
+.empty a,.sourceRow a,.metrics a:hover strong,.credit a:hover{color:var(--accent)}
+.filings a{display:grid;grid-template-columns:minmax(80px,1fr) minmax(110px,2.65fr) 43px 14px;gap:14px;border-top:1px solid var(--rule);padding:14px 0;color:var(--text);line-height:1.5}
+.filings a:hover{background:var(--hover);color:var(--accent)}
+.filings strong,.filings span{overflow-wrap:anywhere}
+.filings time,.filings i{color:var(--muted);font-size:13px;font-style:normal}
+.filings+.note{margin-top:0}
+#prices input,#prices textarea,#prices select{display:block;font:inherit;font-size:14px;color:var(--ink);background:var(--shade);width:100%;min-width:0;border-radius:9px;border:1px solid var(--edge);padding:10px 11px;resize:vertical}
+#prices #symbol{font-size:16px;margin:6px 0 10px;letter-spacing:0}
+.sourceRow{padding:9px 0;gap:15px;font-size:13px;flex-wrap:wrap}
+.sourceRow strong{color:var(--text);font-size:14px;margin-right:auto}
+.sourceRow a:hover,.empty a:hover{text-decoration:underline}
+hr{border:0;border-top:1px solid var(--rule);margin:20px 0}
+.inputs{margin-top:12px}
+#prices select{height:38px;padding-block:5px}
+#prices textarea{margin-top:10px;letter-spacing:0}
+#analyze{flex:1}
+#analysis:not(:empty){line-height:1.8;margin-top:16px;padding:13px 16px;background:var(--shade);border-radius:10px;overflow-wrap:anywhere}
+.totals{font-size:18px;color:var(--ink);justify-content:space-between}
+#analysis svg:not([hidden]){display:block;width:100%;height:auto;color:var(--accent);margin:6px 0}
+@media(max-width:1120px){
+  .details{grid-template-columns:1.14fr 1fr}
+  article{padding:18px}
+  .regions,.details{gap:12px}
+  .details{margin-top:12px}
+  .metrics a{font-size:12px}
+  .filings a{font-size:13px;gap:9px}
+}
+@media(max-width:950px){
+  .regions,.details{grid-template-columns:1fr}
+  .metrics strong{font-size:23px}
+  .metrics a{font-size:14px}
+  .empty{padding:14px 16px}
+  .filings a{padding-block:11px}
+}
+@media(max-width:600px){
+  .dataHead{margin-bottom:13px}
+  .dataHead small{font-size:11.5px}
+  .metrics{display:block}
+  .metrics a{display:grid;grid-template-columns:1fr auto auto;gap:0 11px;padding:9px 0;border-top:1px solid var(--rule)}
+  .metrics strong{grid-area:1/2/3/3;align-self:center;font-size:19px}
+  .metrics b{grid-area:1/3/3/4;align-self:center;min-width:50px;text-align:right}
+  .metrics time{grid-column:1;font-size:11px}
+  .note{margin-top:4px;font-size:11.5px}
+  .filings a{grid-template-columns:1fr auto 14px;gap:4px 10px;font-size:14px}
+  .filings a span{grid-area:2/1/3/4;color:var(--muted);font-size:13px}
+  #prices textarea,#prices select{font-size:16px}
+  .sourceRow{gap:11px}
+  footer span{display:block}
+}
+@media(max-width:505px){
+  .heading{display:flex}
+  .heading .titleBlock{display:block}
+  #progress{font-size:12px}
+  article{padding:16px}
+}
