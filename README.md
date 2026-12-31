@@ -22,3 +22,13 @@
 - [한국거래소 통계정보](https://openapi.krx.co.kr/)의 `stk_bydd_trd`와 `ksq_bydd_trd`를 사용합니다. [이용약관](https://openapi.krx.co.kr/contents/OPP/INFO/OPPINFO002.jsp)에 따라 개인 비상업적 용도로만 이용하고 원자료나 CSV를 제3자에게 제공하지 않습니다. 신규 인증키 발급은 2026년 12월 24일 중단됐으며 서비스 종료는 2027년 1분기로 예고됐습니다. 종료 시 기존 KRX 키를 제거하고 더 이상 허용되지 않는 기존 캐시를 폐기합니다.
 - [금융위원회 주식시세정보 V3](https://www.data.go.kr/data/15094808/openapi.do)는 `DATA_GO_KR_KEY`를 설정하면 활성화됩니다. 기준일 다음 영업일 오후 1시 이후 갱신되는 비수정 종가입니다. 출처를 표시합니다.
 
+
+## 데이터 탭
+
+`/data.html`은 종목 목록을 열지 않아도 이용 가능합니다. Vercel의 `/api/insights?source=fred`, `ecos`, `dart`는 각 출처를 별도로 Render로 요청합니다. GET 전용이며 관리자의 쿠키를 전달하지 않습니다. 인증키는 Render 환경변수로만 추가하고 저장 후 재배포하세요. 페이지를 보고 있으면 15분마다 다시 확인합니다.
+
+- `FRED_API_KEY`가 있으면 [FRED](https://fred.stlouisfed.org/) 관측값 API로 DGS10, DGS2, DFF를 조회합니다. 키가 없으면 FRED 공개 CSV를 요청하고 다운로드 장애 시 [미국 재무부](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed)의 국채 2개만 실제 출처로 표시합니다. FRED 데이터는 조회 시점에만 불러오며 저장하지 않습니다. 서비스를 이용하면 [FRED API 이용약관](https://fred.stlouisfed.org/docs/api/terms_of_use.html)에 동의하게 됩니다.
+- `ECOS_API_KEY`는 [한국은행 ECOS](https://ecos.bok.or.kr/api/)의 StatisticSearch에 사용합니다. 기준금리, 국고채 3년, 원/달러 매매기준율을 최대 1시간 간격으로 확인합니다. 비교 기준은 각 시계열의 직전 유효 관측값입니다.
+- `DART_API_KEY`가 있으면 [OpenDART](https://opendart.fss.or.kr/)에서 최근 7일 전체 공시 중 최신 100건을 조회해 코스피·코스닥 최대 10건을 표시합니다. 미설정 시 [한국주식데이터의 비영리 공개 자료](https://aikstockdata.com/downloads/disclosures)에서 주요 공시를 가져옵니다. 15분마다 확인합니다. 제목을 누르면 금융감독원 DART 원문으로 이동합니다.
+- 한국 자료는 Render 시작 시, 서비스 실행 중, 예약 호출 및 화면 조회 시 유효기간을 확인합니다. 일시적 장애 시 마지막 성공 후 24시간까지만 이전 값을 지연 표시와 함께 제공합니다. 인증 오류 시에는 숨깁니다.
+- Yahoo Finance와 네이버 증권은 종목별 원문 링크 및 본인이 사용할 권한을 가진 시세표의 브라우저 분석을 지원합니다. 공개 서버의 자동 수집·재배포는 포함하지 않습니다. CSV 또는 탭 구분 표에서 날짜와 종가 열이 필요합니다. Yahoo는 Date와 Close, 네이버는 날짜와 종가를 선택하며 연도는 네 자리여야 합니다. 기간 변동률은 양 끝 종가로 계산합니다.

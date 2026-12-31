@@ -3,11 +3,14 @@ import {readFile} from 'node:fs/promises'
 import {createHmac, timingSafeEqual} from 'node:crypto'
 import {loadMarket} from './feed.mjs'
 import {marketStore} from './market-store.mjs'
+import {insightsStore} from './insights.mjs'
 import {openFeed} from './open-feed.mjs'
 
 const publicFiles = new Map([
   ['/', ['index.html','text/html']], ['/admin', ['index.html','text/html']], ['/app.js', ['app.js','text/javascript']],
   ['/ui.css', ['ui.css','text/css']], ['/logo.svg', ['logo.svg','image/svg+xml']],
+  ['/data.html', ['data.html','text/html']], ['/data.css', ['data.css','text/css']],
+  ['/data.js', ['data.js','text/javascript']], ['/history.js', ['history.js','text/javascript']],
   ['/model.js', ['model.js','text/javascript']]
 ])
 const safeEqual = (a, b) => {
@@ -25,11 +28,11 @@ function session(password, secure) {
   const val = password ? expires + '.' + sign(password, expires) : ''
   return 'port_sid=' + val + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (password ? sessionAge : 0) + (secure ? '; Secure' : '')
 }
-export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed()}={}) {
+export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed(), insights=insightsStore({env})}={}) {
   const pass = env.PORT_PASSWORD || ''
   const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
-  const loginReady = pass.trim().length >= 16 && pass.trim() !== env.KRX_API_KEY?.trim() &&
-    pass.trim() !== env.DATA_GO_KR_KEY?.trim()
+  const loginReady = pass.trim().length >= 16 && !['KRX_API_KEY','DATA_GO_KR_KEY','FRED_API_KEY',
+    'ECOS_API_KEY','BOK_API_KEY','DART_API_KEY','OPEN_DART_API_KEY','OPENDART_API_KEY'].some(name=>pass.trim()===env[name]?.trim())
   const store = await marketStore({load, directory: env.DATA_DIR})
   const failures = new Map()
   const web = createServer(async (req,res) => {
@@ -42,7 +45,7 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
     res.setHeader('Referrer-Policy','no-referrer')
     res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
     try {
-      const path = new URL(req.url, 'http://localhost').pathname
+      const {pathname:path,searchParams} = new URL(req.url, 'http://localhost')
       const {method,headers} = req
       if (method === 'GET' && path === '/healthz') return json(200,{ok:true})
       if (['GET','HEAD'].includes(method) && publicFiles.has(path)) {
@@ -50,6 +53,11 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
         const data = await readFile(new URL('./public/' + file,import.meta.url))
         res.writeHead(200, {'Content-Type': mime+'; charset=utf-8'})
         return res.end(method === 'HEAD' ? undefined : data)
+      }
+      if (path === '/api/insights') {
+        if (method !== 'GET') return json(405,{error:'METHOD'})
+        const result=await insights.get(searchParams.get('source'))
+        return json(result.error==='SOURCE'?400:200,result)
       }
       // The public feed has no access to the private store, credentials or sessions.
       if (path === '/api/public') {
@@ -61,6 +69,7 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
       if (!['/api/market','/api/refresh'].includes(path)) return json(404,{error:'NOT_FOUND'})
       if (!feedReady) return json(503,{error:'SETUP'})
       if (path === '/api/refresh' && method === 'GET') {
+        if (import.meta.main) void insights.warm()
         const {error,snapshot} = await store.get()
         if (error || !snapshot) return json(503, {ok:false,error:error || 'UPDATE'})
         const {source,asOf,fetchedAt,stocks} = snapshot
@@ -116,6 +125,12 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
     if (!feedReady) console.warn('feed_setup_required')
     if (!loginReady) console.info('admin_disabled', !pass.trim() ? 'unset' : pass.trim().length < 16 ? 'too_short' : 'use_distinct_password')
   })
+  if (import.meta.main) {
+    const timer=setInterval(()=>insights.warm(),15*60000)
+    timer.unref()
+    web.once('close',()=>clearInterval(timer))
+    web.once('listening',()=>insights.warm())
+  }
   if (feedReady) {
     const interval = setInterval(()=>store.get(), 60000)
     interval.unref()
