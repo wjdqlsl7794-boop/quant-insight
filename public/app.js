@@ -1,4 +1,4 @@
-import {summarize, setWeight, sample, bands, limits, bucket} from './model.js'
+import {summarize, setWeight, sample, bands, limits, bucket, treemap} from './model.js'
 const $ = s => document.querySelector(s)
 const all = s => [...document.querySelectorAll(s)]
 const esc = v => String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -7,7 +7,7 @@ const signed = x=>(x>0?'+':'')+x.toFixed(2)+'%'
 const color = x=> x>0?'up':x<0?'down':''
 const icon = id=>`<svg aria-hidden="true"><use href="#${id}"/></svg>`
 const day = x=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(x))
-const won = x=>x>=1e12?(x/1e12).toFixed(2)+'조':n(Math.round(x/1e8))+'억'
+const won = x=>x>=1e12?(x/1e12).toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2})+'조':n(Math.round(x/1e8))+'억'
 const pages={market:'시장 현황',portfolio:'내 포트폴리오',watch:'관심 종목'}
 const offline=location.protocol==='file:'
 const admin=!offline && /^\/admin\/?$/.test(location.pathname)
@@ -52,35 +52,125 @@ function save() {
   try {localStorage.setItem(key(),JSON.stringify({weights,watch:[...watch]}))}
   catch {toast('브라우저 저장이 차단되어 이 탭에서만 유지됩니다.')}
 }
-function mesh() {
-  let lines=''
-  for(let j=0;j<40;j++) {
-    const y=42+j*3.8
-    lines+=`<path d="M 169 ${y+48} C 312 ${y+124}, ${365+j*2} ${y-148}, 474 ${y-25} S 599 ${y+8} 659 ${y-144}" fill="none" stroke="url(#wave)" stroke-width="1"/>`
-  }
-  $('#mesh').innerHTML=`<defs><linearGradient id="wave" x1="0%" x2="100%"><stop stop-color="#76b2f9" stop-opacity="0"/><stop offset=".47" stop-color="#83b6fa" stop-opacity=".24"/><stop offset=".86" stop-color="#bcfcac" stop-opacity=".72"/><stop offset="1" stop-color="#d1ff74"/></linearGradient><linearGradient id="fade" x2="0" y2="1"><stop offset=".28" stop-color="white"/><stop offset=".79" stop-color="black"/></linearGradient><mask id="cut"><rect width="600" height="248" fill="url(#fade)"/></mask></defs><g mask="url(#cut)">${lines}</g>`
-  $('#entryWave').innerHTML=$('#mesh').innerHTML.replaceAll('wave','frontwave').replaceAll('fade','frontfade').replaceAll('cut','frontcut')
+function glassArt() {
+  const plane='M83 58 150 24Q161 18 173 24L244 57Q256 63 244 69L177 103Q166 109 154 103L83 70Q71 64 83 58Z'
+  const lines=Array.from({length:15},(_,i)=>`<path d="M-30 ${i*21-134}l380 190M-30 ${i*21+57}l380-190"/>`).join('')
+  const sheet=(y,a,id)=>`<g transform="translate(0 ${y})" opacity="${a}">
+    <path d="M77 64v13q0 4 6 7l71 33q12 6 23 0l67-34q6-3 6-7V63L166 102Z" fill="url(#edge)" stroke="#39e7ce" stroke-opacity=".52" stroke-width=".8"/>
+    <path d="M78 71v7l79 37q9 4 18 0l74-37v-6l-84 40Z" fill="#0a645f" opacity=".24"/>
+    <path d="${plane}" fill="url(#${id})" stroke="url(#rim)" stroke-width="1.6"/>
+    <path d="${plane}" fill="none" stroke="#9cfff2" stroke-width=".9" opacity=".48" transform="translate(4 2) scale(.976 .97)"/>
+    <path d="M82 82l73 34q10 5 22 0l67-34" stroke="url(#rim)" fill="none" opacity=".65"/>
+    <path d="M166 107v12" stroke="#eefffe" opacity=".65"/>
+  </g>`
+  const svg=`<defs>
+   <linearGradient id="glass" x2=".87" y2="1"><stop stop-color="#dbfff9"/><stop offset=".35" stop-color="#58e1d2"/><stop offset=".8" stop-color="#20b8b6"/><stop offset="1" stop-color="#14837f"/></linearGradient>
+   <linearGradient id="layer" x2=".85" y2="1"><stop stop-color="#8bf6e7"/><stop offset=".43" stop-color="#12968d"/><stop offset=".68" stop-color="#063e49"/><stop offset="1" stop-color="#33c6bc"/></linearGradient>
+   <linearGradient id="rim" x2="1" y2=".12"><stop stop-color="#ebfffc"/><stop offset=".35" stop-color="#6effed"/><stop offset=".56" stop-color="#f2fffd"/><stop offset=".78" stop-color="#18b7b1"/><stop offset="1" stop-color="#b2fff9"/></linearGradient>
+   <linearGradient id="edge"><stop stop-color="#baffed"/><stop offset=".05" stop-color="#47cab8"/><stop offset=".44" stop-color="#0d9f9c"/><stop offset=".508" stop-color="#a5fff6"/><stop offset=".58" stop-color="#0a766d"/><stop offset=".94" stop-color="#0c575f"/><stop offset="1" stop-color="#79ffeb"/></linearGradient>
+   <radialGradient id="aura"><stop stop-color="#00cbb6" stop-opacity=".54"/><stop offset="1" stop-color="#00d8b8" stop-opacity="0"/></radialGradient>
+   <linearGradient id="shine" x1=".5" x2=".5" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#abffef"/></linearGradient>
+  </defs>
+  <ellipse cx="172" cy="103" rx="145" ry="103" fill="url(#aura)"/>
+  <g fill="none" stroke="#7cfbe5" stroke-width=".65" opacity=".19">${lines}</g>
+  <g fill="#9efff0"><circle cx="46" cy="93" r="2"/><circle cx="73" cy="43.5" r="1.4"/><circle cx="257" cy="36" r="1.7"/><circle cx="280" cy="147" r="1.5"/><circle cx="103" cy="164" r="1.6"/></g>
+  <path d="M42 136 127 178 293 95M36 92 147 37M185 34 243 5" fill="none" stroke="#6bfdea" stroke-width=".75" opacity=".6"/>
+  ${sheet(62,.70,'layer')}${sheet(31,.87,'layer')}${sheet(0,.98,'glass')}
+  <g transform="matrix(1 .48 -1 .50 161 61)">
+   <path d="M-29 5H-16V30H-29ZM-7-12H6V30H-7ZM15-30H28V30H15Z" fill="#03504d" transform="translate(2 3)" opacity=".42"/>
+   <path d="M-29 5H-16V30H-29ZM-7-12H6V30H-7ZM15-30H28V30H15Z" fill="url(#shine)"/>
+  </g>
+  <path d="m102 40 2 8 8 2-8 2-2 8-2-8-8-2 8-2ZM240 116l1.3 5.7 5.7 1.3-5.7 1.3-1.3 5.7-1.3-5.7-5.7-1.3 5.7-1.3Z" fill="white"/>`
+  $('#mesh').innerHTML=svg
+  $('#entryWave').innerHTML=svg.replaceAll('id="','id="entry-').replaceAll('url(#','url(#entry-')
 }
 function summary(rows) {
   const port=view==='portfolio'
-  const stats=summarize(rows,port?weights:{})
-  const {total,missing,pnl,bins,median,up,flat,down,value,cap}=stats
-  const series=port ? [['주식',total/10+'%',total,'#c2fa76'],['현금',(1000-total)/10+'%',1000-total,'#8898af']] :
-    [['상승',n(up),up,'#ff8087'],['보합',n(flat),flat,'#aab4c5'],['하락',n(down),down,'#76b0ff']]
+  const {total,missing,pnl,bins,median,up,flat,down,value,cap}=summarize(rows,port?weights:{})
+  const series=port ? [['주식',total/10+'%',total,'#55e1c4'],['현금',(1000-total)/10+'%',1000-total,'#9aafc0']] :
+    [['상승',n(up),up,'#ff777e'],['보합',n(flat),flat,'#a3b6c4'],['하락',n(down),down,'#6ca5ff']]
   const title=port?'일간 수익률 추정':(view==='watch'?'관심 종목':market==='ALL'?'전체 시장':market)+' 거래대금'
   const metric=port?(pnl===null||!total?'—':signed(pnl)):(!rows.length?'—':won(value).replace(/조|억/,u=>'<i>'+u+' 원</i>'))
-  const line=port ? (missing?`시세 누락 ${missing}종목 · 수익률 계산 보류`:`편입 <b>${rows.length}종목</b> · 전일 비중 가정`):
-    `시가총액 <b>${rows.length?won(cap)+' 원':'—'}</b> · ${n(rows.length)}종목`
-  $('#stats').innerHTML=`<div class="label">${title}</div><div class="metric">${metric}</div><div class="subline">${line}</div>
+  const sub=port ? (missing?`시세 누락 ${missing}종목 · 계산 보류`:`편입 <b>${rows.length}종목</b> · 전일 비중 가정`):
+    `시가총액 <b>${rows.length?won(cap)+' 원':'—'}</b>`
+  $('#stats').innerHTML=`<div class="label">${title}</div><div class="metric">${metric}</div><div class="subline">${sub}</div>
     <div class="split">${series.map(([, ,amount,c])=>amount?`<i style="flex:${amount};background:${c}"></i>`:'').join('')}</div>
     <div class="legend">${series.map(([label,val,,c])=>`<div><em style="background:${c}"></em>${label}<b>${val}</b></div>`).join('')}</div>`
   $('#median').innerHTML='중앙값 <b class="'+color(median)+'">'+(median===null?'—':signed(median))+'</b>'
-  $('#bars').innerHTML=bins.map((count,i)=>{
-    const c=i===4?'#b7c3d4':i<4?'#548bef':'#f26b73'
+  const bars=$('#bars')
+  if(!rows.length) {bars.innerHTML='<p>표시할 등락률이 없습니다.</p>'; return}
+  const palette=['#3473eb','#528af4','#6da1fb','#91b8ff','#b0bccb','#ff9ba1','#ff838a','#f86672','#f34656']
+  bars.classList.toggle('filtered',bin!==null)
+  bars.innerHTML=bins.map((count,i)=>{
     const label=limits[i]+' · '+n(count)+'종목'
-    return `<button data-bin="${i}" aria-label="${label}" aria-pressed="${bin===i}" title="${label}" class="${bin===i?'active':''}">${n(count)}<i style="height:${Math.max(1,Math.round(count*65/Math.max(1,...bins)))}%;background:${c}"></i><span>${bands[i]}</span></button>`
+    const share=(count/rows.length*100).toFixed(1)+'%'
+    return `<button data-bin="${i}" aria-label="${label}" aria-pressed="${bin===i}" style="--bar:${palette[i]}">
+    <strong>${n(count)}</strong><i style="height:${count?Math.max(1,Math.round(count*68/Math.max(...bins))):0}%"></i>
+    <span>${bands[i]}</span><small>${limits[i]} · ${share}</small></button>`
   }).join('')
 }
+let layout='list', area='value'
+const plot=$('#tiles')
+function drawMap() {
+  if ($('#heat').hidden || !plot.clientWidth) return
+  const focus=plot.contains(document.activeElement)?document.activeElement.dataset.edit:null
+  const key=area==='value'?'거래대금':'시가총액'
+  const max=plot.clientWidth<550?12:24
+  const stocks=visible.filter(s=>s[area]>0).sort((a,b)=>b[area]-a[area]||a.code.localeCompare(b.code)).slice(0,max)
+  $('#scope').textContent=stocks.length?`${key} 상위 ${stocks.length}종목 · 면적은 ${key} 비중`:`${key} 기준으로 표시할 종목이 없습니다.`
+  all('[data-area]').forEach(b=>b.setAttribute('aria-pressed',String(area===b.dataset.area)))
+  plot.classList.toggle('noTiles',!stocks.length)
+  const rectangles=treemap(stocks.map(s=>s[area]),plot.clientWidth,plot.clientHeight)
+  plot.innerHTML=rectangles.map(({index,x,y,w,h})=>{
+    const s=stocks[index], title=esc(s.name), value=won(s[area])+' 원'
+    const tint=s.rate===0?'#687a89':(s.rate>0?['#d66870','#d24957','#c22d42','#a91b35']:['#538ade','#346ecd','#265cb3','#154699'])[Math.abs(bucket(s.rate)-4)-1]
+    const text=title+' · '+signed(s.rate)+' · '+key+' '+value
+    const font=Math.max(11,Math.min(25,w/6.7,h/4))
+    return `<button data-edit="${esc(s.code)}" aria-label="${text} 편입 비중 수정" title="${text}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-color:${tint};font-size:${font}px">
+      ${w>=42&&h>32?`<b>${title}</b>`:''}${w>51&&h>46?`<span>${signed(s.rate)}</span>`:''}${w>126&&h>102?`<small>${value}</small>`:''}</button>`
+  }).join('')
+  if(focus) all('#tiles button').find(b=>b.dataset.edit===focus)?.focus({preventScroll:true})
+}
+new ResizeObserver(drawMap).observe(plot)
+function viewControls(cols,port){
+  const map=layout==='map', empty=visible.length===0
+  $('.scroll').hidden=$('.pagination').hidden=empty||map
+  $('#heat').hidden=empty||!map
+  $('.sortSelect').hidden=map
+  $('#empty').hidden=!empty
+  if(empty){
+    const filtered=term||bin!==null||market!=='ALL'
+    const message=filtered?'조건에 맞는 종목이 없습니다.':port?'포트폴리오에 첫 종목을 담아보세요.':'관심 종목을 등록해 보세요.'
+    $('#empty').innerHTML=`${icon(filtered?'search':port?'portfolioIcon':'star')}<b>${message}</b>${filtered?'<button data-clear="query">필터 초기화</button>':`<p>시장에서 ${port?'종목 옆 + 버튼으로 비중을 입력하세요.':'종목 옆 별표를 선택하세요.'}</p><a href="#market">시장 현황으로 이동 ${icon('arrow')}</a>`}`
+  }
+  all('[data-layout]').forEach(b=>b.setAttribute('aria-pressed',String(layout===b.dataset.layout)))
+  if(map){if(!empty)drawMap();return}
+  const opts=cols.map(([id,label])=>[id,id==='change'?'전일 대비':label.split(' ')[0]])
+  $('#sort').innerHTML=opts.flatMap(([id,label])=>[true,false].map(d=>`<option value="${id}:${+d}" ${id===field&&desc===d?'selected':''}>${label} ${d?'내림차순':'오름차순'}</option>`)).join('')
+  $('#sortLabel').textContent=opts.find(([id])=>id===field)[1]+(desc?' ↓':' ↑')
+}
+function syncTheme(dark) {
+  document.documentElement.dataset.theme=dark?'dark':'light'
+  $('#theme').innerHTML=icon(dark?'sun':'moon')
+  $('#theme').title=dark?'라이트 모드':'다크 모드'
+  $('#theme').setAttribute('aria-label',$('#theme').title)
+  $('meta[name="theme-color"]').content=dark?'#0e151e':'#f5f7f9'
+}
+try {syncTheme(localStorage.getItem('quantport.theme')==='dark')} catch {syncTheme(false)}
+$('#theme').onclick=()=>{
+  syncTheme(document.documentElement.dataset.theme!=='dark')
+  try {localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)} catch {}
+}
+$('#sort').onchange=e=>{
+  const [id,d]=e.target.value.split(':')
+  field=id; desc=d==='1'; page=1; drawTable()
+}
+function tip(show){
+  $('#tip').hidden=!show
+  $('#hint').setAttribute('aria-expanded',String(show))
+}
+document.addEventListener('click',e=>tip(!!e.target.closest('#hint')&&$('#tip').hidden))
+document.addEventListener('keydown',e=>{if(e.key==='Escape')tip(false)})
 function columns() {
   const port=view==='portfolio'
   return [['name','종목명',''],['close','종가 (원)',''],['rate','등락률',''],['change','전일 대비','optional'],
@@ -88,6 +178,8 @@ function columns() {
     ['weight',port?'비중':'편입','']]
 }
 function drawTable() {
+  const active=document.activeElement
+  const attr=active?.matches('#bars button,thead button,tbody button')?Object.keys(active.dataset)[0]:null
   const port=view==='portfolio'
   const base=data.stocks.filter(s=>port ? weights[s.code] : (view==='market'||watch.has(s.code)) && (market==='ALL'||s.market===market))
   summary(base)
@@ -99,8 +191,9 @@ function drawTable() {
   page=Math.min(page,last)
   const offset=(page-1)*size
   const cols=columns()
-  $('#tableTitle').textContent=port?'편입 종목':view==='watch'?'관심 종목':'종목 목록'
-  $('#count').textContent=n(visible.length)+'개'
+  $('#tableTitle').textContent=port?'편입 종목':view==='watch'?'관심 목록':'종목 목록'
+  $('#count').textContent=n(visible.length)
+  $('#count').title=`${n(base.length)}종목 중 ${n(visible.length)}종목`
   $('#markets').hidden=port
   all('[data-market]').forEach(b=>{
     b.classList.toggle('active',b.dataset.market===market)
@@ -108,7 +201,7 @@ function drawTable() {
     b.hidden=b.dataset.market!=='ALL'&&!data.stocks.some(s=>s.market===b.dataset.market)
   })
   const tags=[]
-  if(port) tags.push('<a href="#market">＋ 시장에서 종목 추가</a>')
+  if(port&&Object.keys(weights).length) tags.push('<a href="#market">＋ 시장에서 종목 추가</a>')
   if(bin!==null) tags.push(`<button data-clear="bin">${limits[bin]} ×</button>`)
   if(port||view==='watch') {
     const liveCodes=new Set(data.stocks.map(s=>s.code))
@@ -119,20 +212,21 @@ function drawTable() {
   $('#selection').innerHTML=tags.join('')
   $('thead').innerHTML='<tr><th>관심</th>'+cols.map(([id,label,cl])=>
     `<th class="${cl}" ${field===id?'aria-sort="'+(desc?'descending':'ascending')+'"':''}><button data-sort="${id}">${label} ${field===id?desc?'↓':'↑':''}</button></th>`).join('')+'</tr>'
+  const maxValue=base.reduce((mx,s)=>Math.max(mx,s.value),1)
   $('tbody').innerHTML=visible.slice(offset,offset+size).map(s=>{
     const name=esc(s.name), c=esc(s.code)
     const cells={
-      name:`<button data-edit="${c}" class="name">${name}</button><small>${c} · ${s.market}</small>`,
-      rate:`<span class="${color(s.rate)}">${signed(s.rate)}</span>`,
+      name:`<button data-edit="${c}" title="${name}" class="name">${name}</button><small>${c} <i></i> ${s.market}</small>`,
+      rate:`<span class="rate ${color(s.rate)}">${signed(s.rate)}</span>`,
       close:n(s.close),change:`<span class="${color(s.change)}">${s.change>0?'+':''}${n(s.change)}</span>`,
-      value:n(Math.round(s.value/1e8)),cap:n(Math.round(s.cap/1e8)),volume:n(s.volume),
+      value:`<div class="turnover">${n(Math.round(s.value/1e8))}<i style="--portion:${100*s.value/maxValue}%"></i></div>`,cap:n(Math.round(s.cap/1e8)),volume:n(s.volume),
       contribution:`<span class="${color(s.contribution)}">${s.contribution>0?'+':''}${s.contribution.toFixed(2)}</span>`,
       weight:`<button class="weight ${s.weight?'chosen':''}" aria-label="${name} 편입 비중 수정" data-edit="${c}">${s.weight?s.weight+'%':icon('add')}</button>`
     }
     return `<tr><td><button class="favorite icon" aria-label="${name} 관심 종목" aria-pressed="${watch.has(s.code)}" data-fav="${c}">${icon('star')}</button></td>${cols.map(([id,,cl])=>`<td class="${cl}">${cells[id]}</td>`).join('')}</tr>`
   }).join('')
-  const why=term||bin!==null?'조건에 맞는 종목이 없습니다.':port?'시장 현황에서 + 버튼으로 종목을 편입하세요.':'시장 현황에서 별표를 눌러 관심 종목을 추가하세요.'
-  if(!visible.length) $('tbody').innerHTML=`<tr><td colspan="${cols.length+1}"><div class="empty">${why}${term||bin!==null?'':'<a href="#market">시장 현황으로 이동</a>'}</div></td></tr>`
+  viewControls(cols,port)
+  if(attr) all('#bars button,thead button,tbody button').find(b=>b.dataset[attr]===active.dataset[attr])?.focus({preventScroll:true})
   $('#export').disabled=!visible.length
   $('#range').textContent=visible.length?`${n(offset+1)}–${n(Math.min(offset+size,visible.length))} / ${n(visible.length)}종목`:'0종목'
   const first=Math.max(1,Math.min(last-4,page-2))
@@ -165,6 +259,7 @@ function render() {
     return
   }
   const loading=publicView&&local()
+  if(loading) $('#markets').hidden=true
   $('#credit').hidden=!publicView
   $('#fetching').hidden=!loading
   $('.summary').hidden=$('.panel').hidden=loading
@@ -182,7 +277,7 @@ function render() {
   }
   $('#state').textContent=local()?'예시 데이터':status?'갱신 지연':publicView?'공개 시세':data.source==='FSC'?'금융위원회':'KRX 연결'
   $('#state').classList.toggle('ok',!local()&&!status)
-  $('#date').textContent=local()?'가상 데이터 · 일별 종가 미리보기':data.asOf.replaceAll('-','.')+' 종가  ·  '+(publicView?'한국주식데이터 · 금융위원회':day(data.fetchedAt)+' 수집')
+  $('#date').textContent=local()?'가상 데이터 · 일별 종가 미리보기':data.asOf.replaceAll('-','.')+' 종가'+(publicView?'':' · '+day(data.fetchedAt)+' 수집')
   $('#source').textContent=publicView?'일별 확정 종가 기준 · 실시간 시세와 다를 수 있습니다.':local()?'예시 전용 · 실제 상장 종목 및 시세와 무관합니다.':
     (data.source==='KRX'?'출처 한국거래소 통계정보':'출처 금융위원회 주식시세정보 · 공공데이터포털')+'  ·  종가 기준, 주식 종류별 합산'
   $('#notice').hidden=!status
@@ -198,7 +293,7 @@ function reset() {
     if(link.hash==='#'+view) link.setAttribute('aria-current','page')
     else link.removeAttribute('aria-current')
   }
-  page=1;market='ALL';term='';bin=null;desc=true;field=view==='portfolio'?'weight':'value'
+  page=1;market='ALL';term='';bin=null;layout='list';desc=true;field=view==='portfolio'?'weight':'value'
   $('#query input').value=''
   render()
 }
@@ -240,8 +335,8 @@ async function update(method='GET',payload) {
     $('#login button').disabled=$('#recheck').disabled=false
     if(local()&&!wasLocal){
       visible=[];editing=null
-      for(const sel of ['tbody','#stats','#bars','#selection','#security','#code','#available','#source','#count','#range','#date','#median','#toast']) $(sel).replaceChildren()
-      $('#weightForm').reset()
+      for(const sel of ['tbody','#stats','#bars','#selection','#security','#code','#available','#source','#count','#range','#date','#median','#toast','#tiles','#scope','#empty']) $(sel).replaceChildren()
+      $('#weightForm').reset();$('#query input').value=''
     }
     if(local()!==wasLocal) {$('#editor').close();restore();reset()} else render()
   }
@@ -280,11 +375,14 @@ document.addEventListener('click',e=>{
   const d=b.dataset
   if(b.matches('.close')) {b.closest('dialog').close();return}
   if(d.edit) return edit(d.edit)
-  if(d.page) {page=+d.page;$('.panel').scrollIntoView({block:'start'})}
+  if(d.layout) {layout=d.layout;page=1}
+  else if(d.area) area=d.area
+  else if(d.clear==='query') {term='';$('#query input').value='';market='ALL';bin=null;page=1}
+  else if(d.page) {page=+d.page;$('.panel').scrollIntoView({block:'start'})}
   else if(d.sort) {desc=field===d.sort?!desc:d.sort!=='name';field=d.sort;page=1}
   else if(d.market) {market=d.market;page=1;bin=null}
   else if(d.bin!==undefined) {bin=bin===+d.bin?null:+d.bin;page=1}
-  else if(d.clear) {bin=null;page=1}
+  else if(d.clear) {bin=null;page=1;$('#query input').focus({preventScroll:true})}
   else if(d.fav) {watch.has(d.fav)?watch.delete(d.fav):watch.add(d.fav);save()}
   else if(d.missing) {if(view==='portfolio') return edit(d.missing);watch.delete(d.missing);save()}
   else return
@@ -296,14 +394,14 @@ $('#login').onsubmit=e=>{e.preventDefault();const password=$('#login input').val
 $('#recheck').onclick=()=>{issue='LOADING';render();update()}
 $('#settings').onclick=$('#noticeAction').onclick=connect
 $('#logout').onclick=()=>update('DELETE')
-$('#refresh').onclick=()=>publicView?update():local()&&['SETUP','LOGIN','OFFLINE'].includes(issue)?connect():update('POST',{refresh:true})
+$('#refresh').onclick=()=>publicView?update().then(()=>{if(!issue&&!data.warning)toast(data.asOf.replaceAll('-','.')+' 종가를 확인했습니다.')}):local()&&['SETUP','LOGIN','OFFLINE'].includes(issue)?connect():update('POST',{refresh:true})
 $('#export').onclick=download
 $('#query input').oninput=e=>{term=e.target.value;page=1;drawTable()}
-window.addEventListener('hashchange',reset)
+window.addEventListener('hashchange',()=>{reset();window.scrollTo(0,0)})
 window.addEventListener('keydown',e=>{
   if(e.key==='/'&&!$('#workspace').hidden&&!$('dialog[open]')&&document.activeElement!==$('#query input')){e.preventDefault();$('#query input').focus()}
 })
-mesh();restore();reset()
+glassArt();restore();reset()
 if(location.protocol==='file:'){issue='OFFLINE';render()} else {
   update()
   const refreshVisible=()=>{if(!document.hidden&&(publicView||!local()))update()}

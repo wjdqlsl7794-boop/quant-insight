@@ -45,3 +45,35 @@ export function sample() {
     return {name,market,code:'X'+String(10000+i),close,change,rate:Number((change/base).toFixed(2)),volume,value:volume*close,cap:Math.floor(1.9e14*(.55+.45*rng())/((i+1)**1.1)/close)*close}
   })}
 }
+
+// Descending weights. Split the longer edge near half the total area.
+export function treemap(values,width,height) {
+  if (![width,height].every(v=>Number.isFinite(v) && v>0)) return []
+  const indices=values.map((_,i)=>i).filter(i=>Number.isFinite(values[i]) && values[i]>0)
+  const cells=[]
+  function layout(ids,x,y,w,h) {
+    if (ids.length===1) {
+      cells.push({index:ids[0],x,y,w,h})
+      return
+    }
+    const scale=values[ids[0]]
+    const sum=group=>group.reduce((s,i)=>s+values[i]/scale,0)
+    const total=sum(ids)
+    let cut=1, left=1
+    while (cut<ids.length-1 && 2*left+values[ids[cut]]/scale<total) {
+      left+=values[ids[cut++]]/scale
+    }
+    const a=ids.slice(0,cut), b=ids.slice(cut)
+    // Sum the smaller tail directly so tiny weights survive floating-point rounding.
+    const p=left/total, q=sum(b)/total
+    if (w>=h) {
+      layout(a,x,y,w*p,h)
+      layout(b,x+w*p,y,w*q,h)
+    } else {
+      layout(a,x,y,w,h*p)
+      layout(b,x,y+h*p,w,h*q)
+    }
+  }
+  if (indices.length) layout(indices,0,0,width,height)
+  return cells
+}
