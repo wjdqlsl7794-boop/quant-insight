@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.vercel/
+node_modules/
+data/
+coverage/
+Port-Preview.html

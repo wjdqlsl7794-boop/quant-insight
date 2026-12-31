@@ -1,0 +1,153 @@
+// Daily closes only. Query complete sessions in descending KST order, never splice
+// two trading dates (or two providers) together to complete a missing market.
+const KRX = 'https://data-dbg.krx.co.kr/svc/apis/sto/';
+const FSC = 'https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V3/getStockPriceInfo_V3';
+const ENDPOINT = { KOSPI: 'stk_bydd_trd', KOSDAQ: 'ksq_bydd_trd' };
+// Conservative lower bounds catch truncated but syntactically valid full-market files.
+const MIN_ROWS = { KOSPI: 700, KOSDAQ: 1300 };
+
+function failure(code = 'UPSTREAM') {
+  return Object.assign(new Error(code), { code });
+}
+
+function check(condition) {
+  if (!condition) throw failure();
+}
+
+async function readJSON(fetchImpl, url, headers = {}) {
+  // Neither the FSC query string nor a reflected KRX header may reach logs.
+  // Fetch follows redirects by default, including the custom AUTH_KEY header.
+  const response = await fetchImpl(url.toString(), {
+    headers: { Accept: 'application/json', ...headers },
+    redirect: 'error',
+    signal: AbortSignal.timeout(12_000),
+  });
+  if ([401, 403].includes(response.status)) throw failure('AUTH');
+  check(response.ok);
+  const body = await response.text();
+  if (/^\s*</.test(body) && /SERVICE_KEY_IS_NOT_REGISTERED|SERVICE_ACCESS_DENIED|EXPIRED_KEY|UNREGISTERED_IP|<returnReasonCode>(?:20|30|31|32)<\//i.test(body)) {
+    throw failure('AUTH');
+  }
+  return JSON.parse(body);
+}
+
+function number(value, min = 0, isRate = false) {
+  check(typeof value === 'string' || typeof value === 'number');
+  const raw = String(value).trim();
+  check(/^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?|\.\d+)$/.test(raw));
+  const n = Number(raw.replaceAll(',', ''));
+  check((isRate ? Number.isFinite(n) : Number.isSafeInteger(n)) && n >= min);
+  return n;
+}
+
+function quote(row, source, day, market, key) {
+  const isKrx = source === 'KRX';
+  const code = isKrx ? row.ISU_CD : row.srtnCd;
+  const name = isKrx ? row.ISU_NM : row.itmsNm;
+  check((isKrx ? row.BAS_DD : row.basDt) === day);
+  check(typeof code === 'string' && /^[0-9A-Z]{6}$/.test(code));
+  check(typeof name === 'string' && name.trim() && name.length <= 200 && !/[<>\u0000-\u001f]/.test(name));
+  check(!name.includes(key) && !code.includes(key));
+  return {
+    code, name: name.trim(), market,
+    close: number(isKrx ? row.TDD_CLSPRC : row.clpr, 1),
+    change: number(isKrx ? row.CMPPREVDD_PRC : row.vs, -Infinity),
+    rate: number(isKrx ? row.FLUC_RT : row.fltRt, -100, true),
+    volume: number(isKrx ? row.ACC_TRDVOL : row.trqu),
+    value: number(isKrx ? row.ACC_TRDVAL : row.trPrc),
+    cap: number(isKrx ? row.MKTCAP : row.mrktTotAmt, 1),
+  };
+}
+
+async function fromKrx(fetchImpl, key, day, markets) {
+  const stocks = [];
+  for (const market of markets) {
+    const url = KRX + ENDPOINT[market] + '?basDd=' + day;
+    const data = await readJSON(fetchImpl, url, { AUTH_KEY: key });
+    if (['401', '403'].includes(String(data.respCode))) throw failure('AUTH');
+    const rows = data.OutBlock_1;
+    check(Array.isArray(rows));
+    if (!rows.length) return [];
+    for (const row of rows) {
+      check(row.MKT_NM === market);
+      stocks.push(quote(row, 'KRX', day, market, key));
+    }
+  }
+  return stocks;
+}
+
+async function fromFsc(fetchImpl, key, day, markets) {
+  const url = new URL(FSC);
+  // The portal displays both encoded and decoded versions of a key.
+  const decoded = decodeURIComponent(key);
+  url.search = new URLSearchParams({
+    serviceKey: decoded, basDt: day, resultType: 'json', numOfRows: '1000',
+  });
+  const stocks = [];
+  let total, received = 0;
+  for (let page = 1; page <= 20; page++) {
+    url.searchParams.set('pageNo', page);
+    const { response } = await readJSON(fetchImpl, url);
+    const status = String(response.header.resultCode);
+    if (['20', '30', '31', '32', '401', '403'].includes(status)) throw failure('AUTH');
+    if (status === '03' && page === 1) return [];
+    check(status === '00' || status === '0');
+    const { body } = response;
+    total ??= number(body.totalCount);
+    check(total === number(body.totalCount) && total <= 10000);
+    if (body.pageNo != null) check(number(body.pageNo) === page);
+    if (!total) return [];
+    const items = body.items.item;
+    const rows = Array.isArray(items) ? items : [items];
+    check(rows.length > 0);
+    for (const row of rows) {
+      const market = row.mrktCtg ?? row.mrktCls;
+      check(row.basDt === day && typeof market === 'string');
+      if (markets.includes(market)) stocks.push(quote(row, 'FSC', day, market, decoded));
+    }
+    received += rows.length;
+    check(received <= total);
+    if (received === total) return stocks;
+  }
+  throw failure();
+}
+
+function* priorSessions(now) {
+  const kst = new Date(now.getTime() + 9 * 3600_000);
+  for (let i = 0; i < 14; i++) {
+    kst.setUTCDate(kst.getUTCDate() - 1);
+    if (kst.getUTCDay() % 6 !== 0) yield kst.toISOString().slice(0, 10);
+  }
+}
+
+export async function loadMarket({ env = process.env, fetchImpl = globalThis.fetch, now = new Date() } = {}) {
+  const selection = (env.MARKETS || 'KOSPI,KOSDAQ').replaceAll(/\s/g, '').toUpperCase();
+  if (!['KOSPI', 'KOSPI,KOSDAQ'].includes(selection)) throw failure('SETUP');
+  const markets = selection.split(',');
+  const providers = [
+    { source: 'KRX', key: env.KRX_API_KEY?.trim(), load: fromKrx },
+    { source: 'FSC', key: env.DATA_GO_KR_KEY?.trim(), load: fromFsc },
+  ].filter(provider => provider.key);
+  if (!providers.length) throw failure('SETUP');
+
+  for (const asOf of priorSessions(now)) {
+    for (const provider of providers) {
+      if (provider.failed) continue;
+      const { source, key, load } = provider;
+      try {
+        const stocks = await load(fetchImpl, key, asOf.replaceAll('-', ''), markets);
+        if (!stocks.length) continue;
+        check(new Set(stocks.map(s => s.code)).size === stocks.length);
+        for (const market of markets) {
+          check(stocks.filter(s => s.market === market).length >= MIN_ROWS[market]);
+        }
+        return { asOf, source, fetchedAt: now.toISOString(), stocks };
+      } catch (error) {
+        // Do not retry a rejected key for every day, or log upstream exception text.
+        provider.failed = error?.code === 'AUTH' ? 'AUTH' : 'UPSTREAM';
+      }
+    }
+    if (providers.every(p => p.failed)) break;
+  }
+  throw failure(providers.find(p => p.failed)?.failed || 'EMPTY');
+}

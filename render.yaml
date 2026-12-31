@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: port-kr-market
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: node --test
+    startCommand: node server.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: PORT_PASSWORD
+        sync: false
+      - key: KRX_API_KEY
+        sync: false

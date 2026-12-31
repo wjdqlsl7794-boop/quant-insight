@@ -1,0 +1,114 @@
+import {createServer} from 'node:http'
+import {readFile} from 'node:fs/promises'
+import {createHmac, timingSafeEqual} from 'node:crypto'
+import {loadMarket} from './feed.mjs'
+import {marketStore} from './market-store.mjs'
+
+const publicFiles = new Map([
+  ['/', ['index.html','text/html']], ['/app.js', ['app.js','text/javascript']],
+  ['/ui.css', ['ui.css','text/css']], ['/logo.svg', ['logo.svg','image/svg+xml']],
+  ['/model.js', ['model.js','text/javascript']]
+])
+const safeEqual = (a, b) => {
+  const x = Buffer.from(a), y = Buffer.from(b)
+  return x.length === y.length && timingSafeEqual(x, y)
+}
+const sessionAge = 12 * 3600
+const sign = (password, expires) => createHmac('sha256', password).update('port-session-v1/' + expires).digest('hex')
+function valid(cookie, password) {
+  const m = /(?:^|;\s*)port_sid=(\d{13})\.([a-f0-9]{64})(?:;|$)/.exec(cookie || '')
+  return m && Number(m[1]) > Date.now() && safeEqual(sign(password, m[1]), m[2])
+}
+function session(password, secure) {
+  const expires = Date.now() + sessionAge * 1000
+  const val = password ? expires + '.' + sign(password, expires) : ''
+  return 'port_sid=' + val + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (password ? sessionAge : 0) + (secure ? '; Secure' : '')
+}
+export async function app({env=process.env, load = now => loadMarket({env,now})}={}) {
+  const pass = env.PORT_PASSWORD || ''
+  const ready = pass.length >= 16 && !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
+  const store = await marketStore({load, directory: env.DATA_DIR})
+  const failures = new Map()
+  const web = createServer(async (req,res) => {
+    const json = (status,data) => {
+      res.writeHead(status, {'Content-Type':'application/json; charset=utf-8'})
+      res.end(JSON.stringify(data))
+    }
+    res.setHeader('Cache-Control','private, no-store')
+    res.setHeader('X-Content-Type-Options','nosniff')
+    res.setHeader('Referrer-Policy','no-referrer')
+    res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+    try {
+      const path = new URL(req.url, 'http://localhost').pathname
+      const {method,headers} = req
+      if (method === 'GET' && path === '/healthz') return json(200,{ok:true})
+      if (['GET','HEAD'].includes(method) && publicFiles.has(path)) {
+        const [file,mime] = publicFiles.get(path)
+        const data = await readFile(new URL('./public/' + file,import.meta.url))
+        res.writeHead(200, {'Content-Type': mime+'; charset=utf-8'})
+        return res.end(method === 'HEAD' ? undefined : data)
+      }
+      if (!['/api/market','/api/refresh'].includes(path)) return json(404,{error:'NOT_FOUND'})
+      if (!ready) return json(503,{error:'SETUP'})
+      if (path === '/api/refresh' && method === 'GET') {
+        const {error,snapshot} = await store.get()
+        return json(error || !snapshot ? 503 : 200, {ok:!error && !!snapshot})
+      }
+      if (path !== '/api/market' || !['GET','POST','DELETE'].includes(method)) return json(405,{error:'METHOD'})
+      if (method !== 'GET' && (!headers['content-type']?.startsWith('application/json') ||
+          headers['sec-fetch-site'] === 'cross-site')) return json(403,{error:'FORBIDDEN'})
+      const secure = !!(env.RENDER || env.NODE_ENV === 'production' || headers['x-forwarded-proto'] === 'https')
+      if (method === 'DELETE') {
+        res.setHeader('Set-Cookie',session('', secure))
+        return json(200,{ok:true})
+      }
+      let authorized = valid(headers.cookie, pass)
+      let manual = false
+      if (method === 'POST') {
+        let raw = ''
+        for await (const chunk of req) {
+          raw += chunk.toString()
+          if (raw.length > 1024) return json(413,{error:'SIZE'})
+        }
+        let payload
+        try { payload = JSON.parse(raw) } catch { return json(400,{error:'JSON'}) }
+        if (typeof payload?.password === 'string') {
+          const client = req.socket.remoteAddress
+          const now = Date.now()
+          for (const [key,f] of failures) if (now >= f.until) failures.delete(key)
+          const tries = failures.get(client) || {until: now+60000,count:0}
+          if (tries.count >= 8) return json(429,{error:'LIMIT'})
+          if (!safeEqual(payload.password, pass)) {
+            tries.count++
+            failures.set(client, tries)
+            return json(401,{error:'PASSWORD'})
+          }
+          authorized = true
+          failures.delete(client)
+          res.setHeader('Set-Cookie',session(pass,secure))
+        }
+        manual = payload?.refresh === true
+      }
+      if (!authorized) return json(401,{error:'LOGIN'})
+      const {error, snapshot, checkedAt} = await store.get(manual)
+      if (!snapshot) return json(503,{error:error || 'UPSTREAM'})
+      return json(200,{...snapshot, warning:error || null, checkedAt})
+    } catch {
+      if (!res.headersSent) json(500,{error:'SERVER'})
+      else res.end()
+    }
+  })
+  // Works continuously on an awake service. Vercel schedules wake an idle free instance.
+  if (ready) {
+    const interval = setInterval(()=>store.get(), 60000)
+    interval.unref()
+    web.once('close',()=>clearInterval(interval))
+    web.once('listening',()=>store.get())
+  }
+  return web
+}
+if (import.meta.main) {
+  const server = await app()
+  const port = Number(process.env.PORT || 3100)
+  server.listen(port, process.env.RENDER ? '0.0.0.0' : '127.0.0.1', () => console.log('Port listening on', port))
+}
