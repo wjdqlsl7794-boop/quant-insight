@@ -72,7 +72,7 @@ $('#file').onchange=async event=>{
     alertUser('원자료 '+imported.length+'개월 반영 · 기존 값 '+changed+'개 수정')
   } catch(e){alertUser(e.message||'입력 파일과 저장 공간을 확인하세요.',true)}
 }
-$('#remove').onclick=()=>{
+$('#macroRemove').onclick=()=>{
   if (!confirm('이 브라우저에 저장한 경기국면 원자료를 모두 삭제할까요?')) return
   localStorage.removeItem(storageKey)
   local=[]
@@ -87,7 +87,7 @@ function inputs(rows) {
     const key=KEYS[index],row=rows.findLast(r=>r[key]!=null)
     const points=items.find(i=>i.id===id)?.points??[]
     const recent=points.at(-1),originals=new Map(local.map(r=>[r.month,r[key]]))
-    const common=points.findLast(p=>Number.isFinite(originals.get(p.month)))
+    const common=points.findLast(p=>p.month<=series.at(-1)?.month && Number.isFinite(originals.get(p.month)))
     const tr=el('tr'),label=el('td',title)
     const fred=el('td'),last=el('td','—'),diff=el('td','—')
     label.title=key
@@ -118,14 +118,14 @@ function grade() {
 }
 $('#cli').onchange=$('#sp').oninput=grade
 function render() {
-  $('#remove').hidden=!local.length
+  $('#macroRemove').hidden=!local.length
   const rows=withRealYield(local,items)
-  inputs(rows)
   let model
   try {model=fitModel(rows)}
   catch(e){model={series:[],pending:rows};alertUser(e.message,true)}
   const old=series.at(-1)
   series=model.series
+  inputs(rows)
   const current=series.at(-1),last=rows.at(-1),prev=series.at(-2)
   if (current?.month!==old?.month) {$('#cli').value='';$('#sp').value=''}
   grade()
@@ -136,7 +136,7 @@ function render() {
   put('#delta',num(current?.delta,6))
   put('#inputMonth',last?last.month+' 원자료':'원자료 충족')
   const absent=KEYS.flatMap((key,i)=>last?.[key]==null?[labels[i][0]]:[])
-  put('#count',(last?11-absent.length:0)+' / 11')
+  put('#macroCount',(last?11-absent.length:0)+' / 11')
   put('#coverage',series.length?series[0].month+' ~ '+current.month+' · '+series.length+'개월':'전체 표본 기준')
   put('#pending',!last?'11개 지표를 불러오면 국면 지수와 7개 블록별 기여도를 확인할 수 있습니다.':
     model.pending.length && !complete(last)?last.month+' 판정 보류 · '+absent.join(', ')+' 미입력':
@@ -163,7 +163,7 @@ function inspect() {
   guide.setAttribute('x1',x(i));guide.setAttribute('x2',x(i))
   dot.setAttribute('cx',x(i));dot.setAttribute('cy',y(s.level))
   put('#selected',s.month)
-  const bars=$('#bars')
+  const bars=$('#macroBars')
   bars.replaceChildren()
   const scale=Math.max(.0001,...s.blocks.map(Math.abs))
   BLOCKS.forEach(([label],i)=>{
@@ -183,7 +183,7 @@ function plot(keep=false) {
   if (!series.length) return
   visible=series.slice(-range)
   const n=visible.length
-  for (const button of document.querySelectorAll('#range button')) button.setAttribute('aria-pressed',String(+button.dataset.n===range))
+  for (const button of document.querySelectorAll('#macroRange button')) button.setAttribute('aria-pressed',String(+button.dataset.n===range))
   slider.max=n-1
   if(!keep) slider.value=n-1
   const w=Math.max(240,svg.clientWidth),h=svg.clientHeight||220,top=12,bottom=h-28
@@ -223,7 +223,7 @@ svg.onpointermove=svg.onclick=e=>{
   slider.value=Math.round((e.clientX-svg.getBoundingClientRect().left-x(0))/step)
   inspect()
 }
-for (const button of document.querySelectorAll('#range button')) button.onclick=()=>{range=+button.dataset.n;plot()}
+for (const button of document.querySelectorAll('#macroRange button')) button.onclick=()=>{range=+button.dataset.n;plot()}
 new ResizeObserver(()=>plot(true)).observe($('#plotBox'))
 
 async function refresh() {
@@ -237,7 +237,7 @@ async function refresh() {
     if(!count) throw Error('FRED 수신 실패')
     items=data.items
     const time=new Date(data.checkedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})
-    put('#credit',data.credit)
+    put('#macroCredit',data.credit)
     put('#feed','FRED '+count+'/4개 수신 · '+time+' KST · '+(count<4?'일부 수신 지연':'미국 기준 완료 월'))
     render()
   } catch {
