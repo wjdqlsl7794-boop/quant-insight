@@ -1,0 +1,47 @@
+export const bands = ['−5%↓','−5~−3','−3~−1','−1~0','보합','0~1','1~3','3~5','+5%↑']
+export const limits = ['−5% 이하','−5% 초과 ~ −3% 이하','−3% 초과 ~ −1% 이하','−1% 초과 ~ 0% 미만','보합','0% 초과 ~ 1% 미만','1% 이상 ~ 3% 미만','3% 이상 ~ 5% 미만','5% 이상']
+export function bucket(r) {
+  return r === 0 ? 4 : 4 + Math.sign(r) * (Math.abs(r)>=5 ? 4 : Math.abs(r)>=3 ? 3 : Math.abs(r)>=1 ? 2 : 1)
+}
+export function summarize(stocks, weights) {
+  const prices = new Map(stocks.map(s=>[s.code,s]))
+  let total = 0, missing = 0, pnl = 0
+  for (const [code,weight] of Object.entries(weights)) {
+    total += weight
+    if (!prices.has(code)) missing += 1
+    else pnl += prices.get(code).rate * weight / 1000
+  }
+  const bins = Array(9).fill(0)
+  const rates = stocks.map(s=>s.rate).sort((a,b)=>a-b)
+  for (const r of rates) bins[bucket(r)]++
+  const middle = Math.floor(rates.length/2)
+  const median = rates.length ? (rates[middle]+rates[Math.floor((rates.length-1)/2)])/2 : null
+  const up = rates.filter(r=>r>0).length
+  return {total,missing,pnl:missing ? null:pnl,bins,median,up,flat:bins[4],down:rates.length-up-bins[4],
+    value:stocks.reduce((sum,s)=>sum+s.value,0), cap:stocks.reduce((sum,s)=>sum+s.cap,0)}
+}
+export function setWeight(weights, code, tenths) {
+  if (!Number.isInteger(tenths) || tenths<0 || !/^[A-Z0-9]{6}$/.test(code)) throw new Error('비중은 0.1%p 단위로 입력해 주세요.')
+  const next = {...weights, [code]:tenths}
+  if (Object.values(next).reduce((a,b)=>a+b,0)>1000) throw new Error('총비중은 100% 이하여야 합니다.')
+  if (tenths===0) delete next[code]
+  return next
+}
+// An isolated, fictional universe for offline UI use. Never merge with live quotes.
+export function sample() {
+  const names = ['한빛전자','솔라반도체','누리모빌리티','미래전력','아라바이오','한울금융','그린로직스','이음테크','바른소재','푸른제약','도담산업','오름로봇']
+  const starts = ['나래','루멘','새빛','파도','라임','별하','봄','유니온','리프','다온','시온','마루','나루','반디','세움','가온']
+  const ends = ['에너지','홀딩스','케미칼','소프트','중공업','건설','메디컬','정밀','식품','네트웍스','전기','시스템즈']
+  let seed = 23
+  const rng=()=> (seed=seed*16807%2147483647)/2147483647
+  return {source:'DEMO', stocks:Array.from({length:204},(_,i)=>{
+    const j=i-names.length
+    const name=names[i] || starts[j%starts.length]+ends[Math.floor(j/starts.length)]
+    const market= i%5<=2 ? 'KOSPI':'KOSDAQ'
+    const base=Math.round(50+rng()*2500)
+    const change=i%16===10 ? 0 : Math.round(base*((rng()+rng()+rng()-1.5)*.044+.0035))*100
+    const close=base*100+change
+    const volume=Math.floor((.6+.4*rng())*1.4e12/((i+2)**.85)/close)
+    return {name,market,code:'X'+String(10000+i),close,change,rate:Number((change/base).toFixed(2)),volume,value:volume*close,cap:Math.floor(1.9e14*(.55+.45*rng())/((i+1)**1.1)/close)*close}
+  })}
+}
