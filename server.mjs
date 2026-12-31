@@ -3,9 +3,10 @@ import {readFile} from 'node:fs/promises'
 import {createHmac, timingSafeEqual} from 'node:crypto'
 import {loadMarket} from './feed.mjs'
 import {marketStore} from './market-store.mjs'
+import {openFeed} from './open-feed.mjs'
 
 const publicFiles = new Map([
-  ['/', ['index.html','text/html']], ['/app.js', ['app.js','text/javascript']],
+  ['/', ['index.html','text/html']], ['/admin', ['index.html','text/html']], ['/app.js', ['app.js','text/javascript']],
   ['/ui.css', ['ui.css','text/css']], ['/logo.svg', ['logo.svg','image/svg+xml']],
   ['/model.js', ['model.js','text/javascript']]
 ])
@@ -24,7 +25,7 @@ function session(password, secure) {
   const val = password ? expires + '.' + sign(password, expires) : ''
   return 'port_sid=' + val + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (password ? sessionAge : 0) + (secure ? '; Secure' : '')
 }
-export async function app({env=process.env, load = now => loadMarket({env,now})}={}) {
+export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed()}={}) {
   const pass = env.PORT_PASSWORD || ''
   const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
   const loginReady = pass.trim().length >= 16 && pass.trim() !== env.KRX_API_KEY?.trim() &&
@@ -49,6 +50,13 @@ export async function app({env=process.env, load = now => loadMarket({env,now})}
         const data = await readFile(new URL('./public/' + file,import.meta.url))
         res.writeHead(200, {'Content-Type': mime+'; charset=utf-8'})
         return res.end(method === 'HEAD' ? undefined : data)
+      }
+      // The public feed has no access to the private store, credentials or sessions.
+      if (path === '/api/public') {
+        if (method !== 'GET') return json(405,{error:'METHOD'})
+        const {snapshot,error} = await publicFeed.get()
+        if (snapshot?.source !== 'AIK') return json(503,{error:'UPSTREAM'})
+        return json(200,{...snapshot,warning:error || null})
       }
       if (!['/api/market','/api/refresh'].includes(path)) return json(404,{error:'NOT_FOUND'})
       if (!feedReady) return json(503,{error:'SETUP'})
@@ -106,7 +114,7 @@ export async function app({env=process.env, load = now => loadMarket({env,now})}
   // Scheduled checks and cold starts collect independently of browser authentication.
   web.once('listening', () => {
     if (!feedReady) console.warn('feed_setup_required')
-    if (!loginReady) console.warn('access_setup_required', !pass.trim() ? 'unset' : pass.trim().length < 16 ? 'too_short' : 'use_distinct_password')
+    if (!loginReady) console.info('admin_disabled', !pass.trim() ? 'unset' : pass.trim().length < 16 ? 'too_short' : 'use_distinct_password')
   })
   if (feedReady) {
     const interval = setInterval(()=>store.get(), 60000)
