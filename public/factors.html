@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5f7f9">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>QuantPort · 팩터 모니터</title>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/ui.css">
+<script src="/factors.js" type="module"></script>
+<link rel="stylesheet" href="/factors.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" hidden>
+<symbol id="reload" viewBox="0 0 24 24"><path d="M21 4v6h-6M20 10a8.5 8.5 0 1 0 0 5"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3 6.3 7 1-5 4.9 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-4.9 7-1z"/></symbol>
+<symbol id="marketIcon" viewBox="0 0 24 24"><path d="M3 3v17h18M7 14l5-5 3.5 3.5L21 6M16 6h5v5"/></symbol>
+<symbol id="portfolioIcon" viewBox="0 0 24 24"><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2 12q10 5 20 0M12 13.5v3"/><rect x="2" y="7" width="20" height="14" rx="3"/></symbol>
+<symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7.7" r="4"/><path d="M4 21c0-8.5 16-8.5 16 0"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20.9 13a9 9 0 1 1-10-10 7.5 7.5 0 0 0 10 10z"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.6 1.6m12.8 12.8L20 20M4 20l1.6-1.6M18.4 5.6 20 4"/></symbol>
+</svg>
+<header><div class="wrap top">
+  <a class="brand" href="/#market"><img src="/logo.svg" alt="" width="32" height="32">QuantPort</a>
+  <nav aria-label="화면 선택">
+    <a href="/#market"><svg aria-hidden="true"><use href="#marketIcon"/></svg>시장 현황</a>
+    <a href="/#portfolio"><svg aria-hidden="true"><use href="#portfolioIcon"/></svg>내 포트폴리오</a>
+    <a href="/#watch"><svg aria-hidden="true"><use href="#star"/></svg>관심 종목</a>
+    <a href="/data.html" id="dataLink" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg>데이터</a>
+  </nav>
+  <div class="topright">
+    <button id="theme" class="icon" aria-label="다크 모드" title="다크 모드"><svg><use href="#moon"/></svg></button>
+    <a id="mode" href="/admin"><svg aria-hidden="true"><use href="#user"/></svg>관리자</a>
+  </div>
+</div></header>
+<main class="wrap">
+  <div class="heading">
+    <div class="titleBlock"><div><a class="crumb" href="/data.html">← 데이터</a><h1>팩터 모니터</h1></div>
+      <span class="badge">KR · 시가총액가중</span>
+    </div>
+    <button id="manage" aria-controls="importer" aria-expanded="true">CSV 관리</button>
+  </div>
+  <section id="importer" class="panel" aria-label="팩터 자료 관리">
+    <div class="row"><h2>KoreaFactors</h2><span class="badge">이 브라우저에만 저장</span></div>
+    <p class="fine">이현열의 Kimchi Data Library에서 받은 원본 CSV를 선택하세요. 두 파일을 함께 가져올 수 있습니다. 자동 수집과 서버 전송은 꺼져 있습니다.</p>
+    <div class="fileRow">
+      <div><a class="ref" href="https://data.koreafactors.com/ff/returns_daily.csv" target="_blank" rel="noopener noreferrer">일별 CSV 다운로드 ↗</a><p id="dailyInfo" class="fine"></p></div>
+      <div><a class="ref" href="https://data.koreafactors.com/ff/returns_monthly.csv" target="_blank" rel="noopener noreferrer">월별 CSV 다운로드 ↗</a><p id="monthlyInfo" class="fine"></p></div>
+      <button class="primary" id="pickFactors" disabled>CSV 가져오기</button>
+      <input type="file" id="factorFiles" accept=".csv,text/csv" multiple hidden>
+    </div>
+    <details id="logbox"><summary>가져오기 기록</summary><div id="log" class="fine"></div></details>
+  </section>
+  <p id="alert" role="status" aria-live="polite"></p>
+  <section id="blank" class="panel" hidden>
+    <h2>한국 주식시장 6개 팩터</h2>
+    <p class="fine">자료를 가져오면 최신 수익률, 기간별 순위, 누적 수익률과 위험 지표를 비교할 수 있습니다.</p>
+    <div class="glossary"></div>
+  </section>
+  <div id="monitor" hidden>
+    <div class="bar">
+      <div class="tabs" id="frequency" role="group" aria-label="분석 주기">
+        <button data-f="daily">일별</button><button data-f="monthly">월별</button>
+      </div>
+      <div class="tabs" id="range" role="group" aria-label="분석 기간"></div>
+      <div id="basis"></div>
+    </div>
+    <section class="panel" id="overview">
+      <div class="row"><h2>팩터 수익률</h2><span class="fine" id="ranked"></span></div>
+      <div class="scroll" id="latest"></div>
+      <p class="fine pad" id="updated"></p>
+    </section>
+    <section class="panel" id="performance">
+      <div class="row"><h2>누적 수익률</h2><span id="span" class="fine"></span></div>
+      <div id="choices" role="group" aria-label="차트에 표시할 팩터"></div>
+      <div id="plot"><svg id="curve" role="img" tabindex="0" aria-label="누적 수익률 비교. 좌우 방향키로 관측일 이동"></svg><div id="tooltip" hidden></div></div>
+      <p id="noChart" hidden>이 기간의 공통 관측치가 부족합니다. 다른 기간을 선택하세요.</p>
+    </section>
+    <section class="panel"><div class="row"><h2>성과와 위험</h2><span class="fine">선택 기간 · 복리 기준</span></div>
+      <div class="scroll" id="metrics"></div></section>
+    <div class="bottomGrid">
+      <section class="panel"><div class="row"><h2>월별 수익률</h2><span id="heatBasis" class="fine"></span></div>
+        <div class="scroll matrix" id="heat"></div></section>
+      <section class="panel"><div class="row"><h2>상관관계</h2><span id="corrBasis" class="fine"></span></div>
+        <div class="scroll matrix" id="correlation"></div></section>
+    </div>
+    <details id="audit" class="panel"><summary>일별 복리와 월별 공표값 비교</summary><div class="fine" id="auditText"></div></details>
+  </div>
+  <details class="panel guide"><summary>팩터 정의와 성과 계산 기준</summary>
+    <div class="glossary"></div>
+    <p>한국거래소 유가증권·코스닥 보통주가 대상입니다. 규모는 코스피 시가총액 중앙값, 개별 신호는 코스피 30·70분위로 나눕니다. 재무 기반 팩터는 금융업을 제외하고 매년 6월 말, 모멘텀은 금융업을 포함하고 매월 재조정합니다.</p>
+    <p>표준화한 시가총액가중 수익률을 소수로 저장하고 화면에서 %로 표시합니다. 6개 팩터가 모두 존재하는 구간만 비교합니다. 월별은 공급원의 마지막 거래일을 유지하며 진행 중인 월의 값은 바뀔 수 있습니다. 월별 1W는 계산하지 않습니다.</p>
+    <p>누적 수익률은 첫 관측 직전부터 복리로 계산합니다. 연율 수익률은 기하평균, 연율 변동성은 표본표준편차에 연 관측 수의 제곱근을 곱한 값입니다. 일별은 실제 경과일과 365.25일, 월별은 연 12회를 적용합니다. 짧은 기간의 연율 환산치는 크게 변할 수 있습니다.</p>
+    <p>샤프지수는 공급원 방식에 따라 연율 복리 수익률을 연율 변동성으로 나눕니다. 시장 초과수익과 롱숏 수익에서 RF를 다시 빼지 않습니다. RF는 1995년부터 91일물 CD 금리, 그 이전은 정기예금금리 기준입니다. 최대낙폭은 최초 자산 1을 포함한 고점 대비 하락률의 최솟값입니다. 적중률은 선택 주기별 수익률이 양수인 비율입니다.</p>
+  </details>
+  <footer><div>출처 <a class="ref" href="https://www.koreafactors.com/" target="_blank" rel="noopener noreferrer">Kimchi Data Library · 이현열 ↗</a></div>
+    <div><a class="ref" href="https://www.koreafactors.com/methodology.html" target="_blank" rel="noopener noreferrer">방법론 ↗</a>　<a class="ref" href="https://www.koreafactors.com/downloads.html" target="_blank" rel="noopener noreferrer">공식 자료실 ↗</a></div>
+  </footer>
+</main>
+</body></html>
