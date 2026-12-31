@@ -160,7 +160,8 @@ td small i{height:2px;width:2px;border-radius:50%;background:var(--quiet)}
 #empty a{display:flex;align-items:center;gap:6px;margin-top:5px}
 #heat{padding:0 21px 21px}
 .mapHead{font-size:13px;color:var(--muted);gap:16px;padding:0 4px 14px}
-#scope{margin-right:auto}
+#scope{margin-right:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mapKeys,.mapHead .tabs{flex:none}
 .mapHead button{height:26px;font-size:12px;padding:0 12px}
 .mapKeys{gap:7px;font-size:11px}
 .mapKeys i{height:10px;width:90px;border-radius:3px;background:linear-gradient(90deg,#154699,#538ade,#8796a2,#d66870,#a91b35)}

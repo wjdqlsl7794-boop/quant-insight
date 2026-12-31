@@ -111,23 +111,40 @@ function summary(rows) {
 }
 let layout='list', area='value'
 const plot=$('#tiles')
+const scopeLabel=$('#scope')
+function showTile(e) {
+  scopeLabel.textContent=e.target.closest('button')?.title || scopeLabel.dataset.caption
+}
+function clearTile() {scopeLabel.textContent=scopeLabel.dataset.caption}
+plot.addEventListener('pointerover',showTile)
+plot.addEventListener('focusin',showTile)
+plot.addEventListener('pointerleave',clearTile)
+plot.addEventListener('focusout',clearTile)
 function drawMap() {
   if ($('#heat').hidden || !plot.clientWidth) return
   const focus=plot.contains(document.activeElement)?document.activeElement.dataset.edit:null
   const key=area==='value'?'거래대금':'시가총액'
   const max=plot.clientWidth<550?12:24
   const stocks=visible.filter(s=>s[area]>0).sort((a,b)=>b[area]-a[area]||a.code.localeCompare(b.code)).slice(0,max)
-  $('#scope').textContent=stocks.length?`${key} 상위 ${stocks.length}종목 · 면적은 ${key} 비중`:`${key} 기준으로 표시할 종목이 없습니다.`
   all('[data-area]').forEach(b=>b.setAttribute('aria-pressed',String(area===b.dataset.area)))
   plot.classList.toggle('noTiles',!stocks.length)
-  const rectangles=treemap(stocks.map(s=>s[area]),plot.clientWidth,plot.clientHeight)
+  // Reduce the rank cutoff on narrow screens, without inflating small stocks.
+  const amounts=stocks.map(s=>s[area])
+  const width=plot.clientWidth, height=plot.clientHeight
+  let rectangles=treemap(amounts,width,height)
+  while(amounts.length>1 && rectangles.some(cell=>cell.w<53 || cell.h<42)){
+    amounts.pop()
+    rectangles=treemap(amounts,width,height)
+  }
+  scopeLabel.dataset.caption=rectangles.length?`${key} 상위 ${rectangles.length}종목 · 면적은 ${key} 비중`:`${key} 기준으로 표시할 종목이 없습니다.`
+  clearTile()
   plot.innerHTML=rectangles.map(({index,x,y,w,h})=>{
     const s=stocks[index], title=esc(s.name), value=won(s[area])+' 원'
     const tint=s.rate===0?'#687a89':(s.rate>0?['#d66870','#d24957','#c22d42','#a91b35']:['#538ade','#346ecd','#265cb3','#154699'])[Math.abs(bucket(s.rate)-4)-1]
     const text=title+' · '+signed(s.rate)+' · '+key+' '+value
     const font=Math.max(11,Math.min(25,w/6.7,h/4))
     return `<button data-edit="${esc(s.code)}" aria-label="${text} 편입 비중 수정" title="${text}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background-color:${tint};font-size:${font}px">
-      ${w>=42&&h>32?`<b>${title}</b>`:''}${w>51&&h>46?`<span>${signed(s.rate)}</span>`:''}${w>126&&h>102?`<small>${value}</small>`:''}</button>`
+      <b>${title}</b><span>${signed(s.rate)}</span>${w>126&&h>102?`<small>${value}</small>`:''}</button>`
   }).join('')
   if(focus) all('#tiles button').find(b=>b.dataset.edit===focus)?.focus({preventScroll:true})
 }
@@ -191,7 +208,7 @@ function drawTable() {
   page=Math.min(page,last)
   const offset=(page-1)*size
   const cols=columns()
-  $('#tableTitle').textContent=port?'편입 종목':view==='watch'?'관심 목록':'종목 목록'
+  $('#tableTitle').textContent=layout==='map'?'히트맵':port?'편입 종목':view==='watch'?'관심 목록':'종목 목록'
   $('#count').textContent=n(visible.length)
   $('#count').title=`${n(base.length)}종목 중 ${n(visible.length)}종목`
   $('#markets').hidden=port
