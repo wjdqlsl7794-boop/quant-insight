@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f5f7f9">
+<meta name="theme-color" content="#ffffff">
 <title>QuantPort · 데이터</title>
 <link rel="icon" href="/logo.svg">
 <link rel="stylesheet" href="/ui.css">
@@ -37,12 +37,18 @@
     <a id="mode" href="/admin"><svg aria-hidden="true"><use href="#user"/></svg>관리자</a>
   </div>
 </div></header>
-<main class="wrap">
-<div class="folio">DATA LIBRARY</div>
-<div class="heading">
+<div class="cover">
+  <div class="wrap">
+    <div class="folio"><i aria-hidden="true"></i>Quantitative Research</div>
+    <div class="edition" lang="en">Data Library</div>
+    <div class="heading">
   <div class="titleBlock"><h1>데이터</h1><span id="progress" role="status">지표와 공시 확인 중</span></div>
   <button id="refresh" aria-label="지표와 공시 새로고침" title="지표와 공시 새로고침"><svg aria-hidden="true"><use href="#reload"/></svg></button>
 </div>
+  </div>
+</div>
+<main class="wrap">
+<div class="directory">
 <a class="factorLink" href="/regime.html">
   <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 17H29M16 3V29M3 22Q9 30 15 17T29 10M24 10H29V5"/></svg>
   <span><strong>경기국면</strong><span>미국 거시지표 11개 · Model B</span></span>
@@ -58,6 +64,7 @@
   <span><strong>팩터 모니터</strong><span>KoreaFactors · 매수·매도 분해 · 5분위 성과</span></span>
   <b>롱숏 성과 <i>→</i></b>
 </a>
+</div>
 <div class="regions">
   <article id="fred">
     <div class="dataHead"><span class="country">US</span><h2>미국 금리</h2><small>FRED</small></div>

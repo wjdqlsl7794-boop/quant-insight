@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f5f7f9">
+<meta name="theme-color" content="#ffffff">
 <title>QuantPort · 국내 주식</title>
 <link rel="icon" href="/logo.svg">
 <link rel="stylesheet" href="/ui.css">
@@ -35,7 +35,7 @@
   <div class="entryCard">
     <div class="entryCover">
       <div class="brand"><img src="/logo.svg" alt="" width="40" height="40">QuantPort</div>
-      <svg id="entryWave" aria-hidden="true" viewBox="0 0 310 210"></svg>
+      <span class="entryArt" aria-hidden="true"></span>
       <div class="entryInfo">
         <b>KOSPI &nbsp; / &nbsp; KOSDAQ</b>
         <p id="feedStatus" aria-live="polite">일별 종가 확인 중</p>
@@ -71,19 +71,24 @@
     <a id="mode" href="/admin"><svg aria-hidden="true"><use href="#user"/></svg>관리자</a>
   </div>
 </div></header>
-<main class="wrap">
-<div class="folio">KOREA EQUITIES</div>
-<div class="heading">
+<div class="cover">
+  <div class="wrap">
+    <div class="folio"><i aria-hidden="true"></i>Quantitative Research</div>
+    <div class="edition" lang="en">Market Insight</div>
+    <div class="heading">
   <div class="titleBlock"><h1 id="title">시장 현황</h1><div class="asof"><svg aria-hidden="true"><use href="#calendar"/></svg><span id="date">종가 확인 중</span></div></div>
   <div id="markets" class="tabs" role="group" aria-label="시장 선택" hidden><button data-market="ALL">전체</button><button data-market="KOSPI">KOSPI</button><button data-market="KOSDAQ">KOSDAQ</button></div>
   <div class="buttons"><button id="refresh" aria-label="새로고침" title="새로고침"><svg><use href="#reload"/></svg></button><button id="export" aria-label="CSV 저장" title="CSV 저장" hidden><svg><use href="#download"/></svg><span>CSV 저장</span></button></div>
 </div>
+  </div>
+</div>
+<main class="wrap">
 <div id="brief" hidden></div>
 <script type="module" src="/brief.js"></script>
 <div id="notice" hidden><span></span><button id="noticeAction"></button></div>
 <section id="fetching" role="status"><span></span><b>코스피·코스닥 종가를 불러오고 있습니다.</b></section>
 <section class="summary" aria-label="요약" hidden>
-  <article class="hero"><svg id="mesh" aria-hidden="true" viewBox="0 0 310 210"></svg><div id="stats"></div></article>
+  <article class="hero"><div id="stats"></div></article>
   <article class="distribution"><div class="charthead"><h2 id="chartTitle">등락률 분포</h2><button class="info icon" id="hint" aria-label="등락률 구간 설명" aria-expanded="false" aria-controls="tip"><svg><use href="#info"/></svg></button><div role="tooltip" id="tip" hidden>막대를 선택하면 해당 구간의 종목만 표시합니다. 다시 선택하면 필터가 해제됩니다.</div><span id="median"></span></div><div id="bars"></div></article>
 </section>
 <section class="panel" hidden>

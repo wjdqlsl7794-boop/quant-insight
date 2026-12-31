@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">
-<path fill="#58c9ff" d="M2 14 11 9v22l-9 5z"/>
-<path fill="#2874ff" d="M15 9 24 4v22l-9 5z"/>
-<path fill="#1348ce" d="M28 4 37 0v22l-9 5z"/>
-<path fill="#73cdfd" d="m21 32 16-8v9l-8 4z"/>
+  <defs><linearGradient id="ink" x1="0" y1="0" x2=".8" y2="1">
+    <stop stop-color="#1689f4"/><stop offset=".7" stop-color="#064fc7"/><stop offset="1" stop-color="#12348f"/>
+  </linearGradient></defs>
+  <path fill="none" stroke="url(#ink)" stroke-width="5.6" d="M25.6 33.8a15.8 15.8 0 1 1 7.7-7.9"/>
+  <path fill="#0858cc" d="m19 23 8-4 12 16-8 3z"/>
+  <path fill="#c19a51" d="m10.5 24.5 15-14.8v6.1l-15 9.8z"/>
 </svg>

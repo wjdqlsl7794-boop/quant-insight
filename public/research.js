@@ -77,12 +77,25 @@ export function spark(values){
   svg.setAttribute('viewBox','0 0 94 28')
   svg.setAttribute('aria-hidden','true')
   const line=document.createElementNS(svg.namespaceURI,'polyline')
-  const y=v=>24-(v-lo)/(hi-lo||1)*20
+  const y=v=>hi===lo?14:24-(v-lo)/(hi-lo)*20
+  const origin=document.createElementNS(svg.namespaceURI,'line')
+  origin.setAttribute('x1','2')
+  origin.setAttribute('x2','91')
+  origin.setAttribute('y1',y(values[0]))
+  origin.setAttribute('y2',y(values[0]))
+  origin.setAttribute('stroke','var(--quiet)')
+  origin.setAttribute('stroke-width','1')
+  origin.setAttribute('stroke-dasharray','2 3')
+  origin.setAttribute('opacity','.6')
+  line.setAttribute('stroke','var(--chart-ink,#344e91)')
+  line.setAttribute('stroke-width','1.8')
   line.setAttribute('points',values.map((v,i)=>(2+i*89/(values.length-1))+','+y(v)).join(' '))
   const dot=document.createElementNS(svg.namespaceURI,'circle')
   dot.setAttribute('cx','91');dot.setAttribute('cy',y(values.at(-1)));dot.setAttribute('r','2.5')
-  dot.setAttribute('fill','currentColor')
-  svg.append(line,dot)
+  dot.setAttribute('fill','var(--accent)')
+  dot.setAttribute('stroke','var(--card)')
+  dot.setAttribute('stroke-width','1')
+  svg.append(origin,line,dot)
   td.append(svg)
   return td
 }

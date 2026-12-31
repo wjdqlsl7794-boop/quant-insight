@@ -65,7 +65,10 @@ function applyWeight(w){
   render()
 }
 const data={},visible=new Set(FACTORS)
-const colors=['#175de4','#0aa897','#d68d17','#a472df','#dc5572','#2889a7']
+// The swatches, series and inspection points share a single palette.
+const colors=['var(--chart-ink,#344e91)','light-dark(#008678,#49c7b5)',
+  'light-dark(#bb811b,#f1bd60)','light-dark(#8655a8,#c6a3ff)',
+  'light-dark(#c3435f,#ff889b)','light-dark(#1286c6,#66d5ff)']
 const color=code=>colors[FACTORS.indexOf(code)]
 const full=rows=>rows.filter(row=>FACTORS.every(code=>Number.isFinite(row[code])))
 function importer(open) {
@@ -186,24 +189,36 @@ function renderPlot(){
     const v=row[code]
     if (Number.isFinite(v)) {lo=Math.min(lo,v);hi=Math.max(hi,v)}
   }
-  const step=(hi-lo||.02)/4
-  hi+=step*.31
-  lo-=step*.31
-  const axis=v=>Math.abs(v)>100?(v*100).toExponential(1)+'%':(v*100).toFixed(step<.001?2:step<.03?1:0)+'%'
-  const left=Math.max(axis(lo).length,axis(hi).length)*7+9,right=width-10
-  const x=i=>left+(right-left)*i/n,y=v=>height-36-(v-lo)/(hi-lo)*(height-54)
-  svg.setAttribute('viewBox','0 0 '+width+' '+height)
-  const line=(x1,x2,y1,y2,stroke)=>svgEl('line',{x1,x2,y1,y2,stroke})
-  for (let i=0;i<5;i++) {
-    const v=lo+(hi-lo)*i/4
-    line(left,right,y(v),y(v),'var(--rule)')
-    svgEl('text',{x:left-7,y:y(v)+4,'text-anchor':'end'},axis(v))
+  // Use round percentage intervals anchored at zero across all selected series.
+  const unit=(hi-lo||.02)*100/5
+  const power=10**Math.floor(Math.log10(unit))
+  const interval=[1,2,2.5,5,10].find(k=>k*power>=unit)*power
+  const step=interval/100
+  const first=hi===lo?-2:Math.floor(lo/step)
+  const last=hi===lo?2:Math.ceil(hi/step)
+  const axis=i=>{
+    const v=i*interval
+    if(v===0)return '0%'
+    if(Math.abs(v)>=10000||interval<.001)return v.toExponential(1)+'%'
+    return (+v.toFixed(4))+'%'
   }
-  line(left,right,y(0),y(0),'var(--quiet)').setAttribute('stroke-dasharray','4 4')
-  const ticks=Math.min(n,Math.max(2,Math.floor((right-left)/110)+1))
+  const ticksY=Array.from({length:last-first+1},(_,i)=>first+i)
+  const left=10+Math.max(...ticksY.map(i=>axis(i).length))*7,right=width-10
+  const top=15,bottom=height-32
+  const x=i=>left+(right-left)*i/n,y=v=>top+(last-v/step)/(last-first)*(bottom-top)
+  svg.setAttribute('viewBox','0 0 '+width+' '+height)
+  const line=(x1,x2,y1,y2,stroke)=>svgEl('line',{x1,x2,y1,y2,stroke,'stroke-width':1})
+  for(const i of ticksY){
+    const py=y(i*step)
+    line(left,right,py,py,i?'var(--line)':'var(--quiet)')
+    svgEl('text',{x:left-8,y:py+4,'text-anchor':'end',fill:i?'var(--muted)':'var(--ink)'},axis(i))
+  }
+  const ticks=Math.min(n,Math.max(2,Math.floor((right-left)/100)+1))
   for(let i=0;i<ticks;i++) {
     const ix=ticks===1?0:Math.round((n-1)*i/(ticks-1))
-    svgEl('text',{x:i===0?left:x(ix+1),y:height-8,'text-anchor':!i?'start':i===ticks-1?'end':'middle'},
+    const px=x(ix+1)
+    line(px,px,bottom+1,bottom+5,'var(--quiet)')
+    svgEl('text',{x:px,y:height-9,'text-anchor':i===ticks-1?'end':px<left+26?'start':'middle'},
       chart[ix].date.slice(n>245||frequency==='monthly'?0:5,n>245||frequency==='monthly'?7:10))
   }
   for(const code of keys) {
@@ -214,16 +229,32 @@ function renderPlot(){
       path+=(gap?'M':'L')+x(i+1).toFixed(2)+' '+y(v).toFixed(2)
       gap=false
     }
-    svgEl('path',{d:path,stroke:color(code),'stroke-width':1.85,'stroke-linejoin':'round',fill:'none'})
+    svgEl('path',{d:path,stroke:color(code),'stroke-width':keys.length===1?2.4:1.9,'stroke-linejoin':'round',fill:'none'})
   }
-  const marker=line(0,0,8,height-34,'var(--muted)')
+  const marker=line(0,0,top,bottom,'var(--quiet)')
+  marker.setAttribute('stroke-dasharray','3 3')
+  const dots=new Map(keys.map(k=>[k,svgEl('circle',{r:4,fill:color(k),stroke:'var(--card)','stroke-width':1.5})]))
+  function highlight(row,px){
+    for(const [k,circle] of dots){
+      const valid=Number.isFinite(row[k])
+      circle.setAttribute('visibility',valid?'visible':'hidden')
+      if(!valid)continue
+      circle.setAttribute('cx',px)
+      circle.setAttribute('cy',y(row[k]))
+    }
+  }
   let focus=n-1
-  const hide=()=>{marker.setAttribute('visibility','hidden');tooltip.hidden=true}
+  const hide=()=>{
+    marker.setAttribute('visibility','hidden')
+    highlight(chart.at(-1),right)
+    tooltip.hidden=true
+  }
   hide()
   function inspect(i) {
     focus=Math.min(n-1,Math.max(0,i))
     const row=chart[focus],px=x(focus+1)
     marker.setAttribute('x1',px);marker.setAttribute('x2',px);marker.setAttribute('visibility','visible')
+    highlight(row,px)
     tooltip.replaceChildren(el('strong',row.date))
     for(const k of keys) {
       const r=el('div',welcome[k][0])

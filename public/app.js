@@ -53,54 +53,35 @@ function save() {
   try {localStorage.setItem(key(),JSON.stringify({weights,watch:[...watch]}))}
   catch {toast('브라우저 저장이 차단되어 이 탭에서만 유지됩니다.')}
 }
-function glassArt() {
-  const plane='M83 58 150 24Q161 18 173 24L244 57Q256 63 244 69L177 103Q166 109 154 103L83 70Q71 64 83 58Z'
-  const lines=Array.from({length:15},(_,i)=>`<path d="M-30 ${i*21-134}l380 190M-30 ${i*21+57}l380-190"/>`).join('')
-  const sheet=(y,a,id)=>`<g transform="translate(0 ${y})" opacity="${a}">
-    <path d="M77 64v13q0 4 6 7l71 33q12 6 23 0l67-34q6-3 6-7V63L166 102Z" fill="url(#edge)" stroke="#39e7ce" stroke-opacity=".52" stroke-width=".8"/>
-    <path d="M78 71v7l79 37q9 4 18 0l74-37v-6l-84 40Z" fill="#0a645f" opacity=".24"/>
-    <path d="${plane}" fill="url(#${id})" stroke="url(#rim)" stroke-width="1.6"/>
-    <path d="${plane}" fill="none" stroke="#9cfff2" stroke-width=".9" opacity=".48" transform="translate(4 2) scale(.976 .97)"/>
-    <path d="M82 82l73 34q10 5 22 0l67-34" stroke="url(#rim)" fill="none" opacity=".65"/>
-    <path d="M166 107v12" stroke="#eefffe" opacity=".65"/>
-  </g>`
-  const svg=`<defs>
-   <linearGradient id="glass" x2=".87" y2="1"><stop stop-color="#dbfff9"/><stop offset=".35" stop-color="#58e1d2"/><stop offset=".8" stop-color="#20b8b6"/><stop offset="1" stop-color="#14837f"/></linearGradient>
-   <linearGradient id="layer" x2=".85" y2="1"><stop stop-color="#8bf6e7"/><stop offset=".43" stop-color="#12968d"/><stop offset=".68" stop-color="#063e49"/><stop offset="1" stop-color="#33c6bc"/></linearGradient>
-   <linearGradient id="rim" x2="1" y2=".12"><stop stop-color="#ebfffc"/><stop offset=".35" stop-color="#6effed"/><stop offset=".56" stop-color="#f2fffd"/><stop offset=".78" stop-color="#18b7b1"/><stop offset="1" stop-color="#b2fff9"/></linearGradient>
-   <linearGradient id="edge"><stop stop-color="#baffed"/><stop offset=".05" stop-color="#47cab8"/><stop offset=".44" stop-color="#0d9f9c"/><stop offset=".508" stop-color="#a5fff6"/><stop offset=".58" stop-color="#0a766d"/><stop offset=".94" stop-color="#0c575f"/><stop offset="1" stop-color="#79ffeb"/></linearGradient>
-   <radialGradient id="aura"><stop stop-color="#00cbb6" stop-opacity=".54"/><stop offset="1" stop-color="#00d8b8" stop-opacity="0"/></radialGradient>
-   <linearGradient id="shine" x1=".5" x2=".5" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#abffef"/></linearGradient>
-  </defs>
-  <ellipse cx="172" cy="103" rx="145" ry="103" fill="url(#aura)"/>
-  <g fill="none" stroke="#7cfbe5" stroke-width=".65" opacity=".19">${lines}</g>
-  <g fill="#9efff0"><circle cx="46" cy="93" r="2"/><circle cx="73" cy="43.5" r="1.4"/><circle cx="257" cy="36" r="1.7"/><circle cx="280" cy="147" r="1.5"/><circle cx="103" cy="164" r="1.6"/></g>
-  <path d="M42 136 127 178 293 95M36 92 147 37M185 34 243 5" fill="none" stroke="#6bfdea" stroke-width=".75" opacity=".6"/>
-  ${sheet(62,.70,'layer')}${sheet(31,.87,'layer')}${sheet(0,.98,'glass')}
-  <g transform="matrix(1 .48 -1 .50 161 61)">
-   <path d="M-29 5H-16V30H-29ZM-7-12H6V30H-7ZM15-30H28V30H15Z" fill="#03504d" transform="translate(2 3)" opacity=".42"/>
-   <path d="M-29 5H-16V30H-29ZM-7-12H6V30H-7ZM15-30H28V30H15Z" fill="url(#shine)"/>
-  </g>
-  <path d="m102 40 2 8 8 2-8 2-2 8-2-8-8-2 8-2ZM240 116l1.3 5.7 5.7 1.3-5.7 1.3-1.3 5.7-1.3-5.7-5.7-1.3 5.7-1.3Z" fill="white"/>`
-  $('#mesh').innerHTML=svg
-  $('#entryWave').innerHTML=svg.replaceAll('id="','id="entry-').replaceAll('url(#','url(#entry-')
+function breadth(series,port) {
+  const total=series.reduce((sum,item)=>sum+item[2],0)
+  let end=0
+  const segments=series.filter(item=>item[2]>0).map(([, ,amount,color])=>{
+    const start=end
+    end+=100*amount/total
+    return color+' '+start+'% '+end+'%'
+  })
+  const fill=total?'conic-gradient('+segments.join(',')+')':'var(--rule)'
+  const ratio=total?(100*series[0][2]/total).toFixed(1)+'%':'—'
+  const label=port?'주식 비중':'상승 비율'
+  return `<div class="breadth" style="background:${fill}"><div><span>${label}</span><b>${ratio}</b></div></div>`
 }
 function summary(rows) {
   const port=view==='portfolio'
   const {total,missing,pnl,bins,median,up,flat,down,value,cap}=summarize(rows,port?weights:{})
-  const series=port ? [['주식',total/10+'%',total,'#55e1c4'],['현금',(1000-total)/10+'%',1000-total,'#9aafc0']] :
-    [['상승',n(up),up,'#ff777e'],['보합',n(flat),flat,'#a3b6c4'],['하락',n(down),down,'#6ca5ff']]
+  const series=port ? [['주식',total/10+'%',total,'var(--accent)'],['현금',(1000-total)/10+'%',1000-total,'var(--neutral)']] :
+    [['상승',n(up),up,'var(--up)'],['보합',n(flat),flat,'var(--neutral)'],['하락',n(down),down,'var(--down)']]
   const title=port?'일간 수익률 추정':(view==='watch'?'관심 종목':market==='ALL'?'전체 시장':market)+' 거래대금'
   const metric=port?(pnl===null||!total?'—':signed(pnl)):(!rows.length?'—':won(value).replace(/조|억/,u=>'<i>'+u+' 원</i>'))
   const sub=port ? (missing?`시세 누락 ${missing}종목 · 계산 보류`:`편입 <b>${rows.length}종목</b> · 전일 비중 가정`):
     `시가총액 <b>${rows.length?won(cap)+' 원':'—'}</b>`
-  $('#stats').innerHTML=`<div class="label">${title}</div><div class="metric">${metric}</div><div class="subline">${sub}</div>
-    <div class="split">${series.map(([, ,amount,c])=>amount?`<i style="flex:${amount};background:${c}"></i>`:'').join('')}</div>
+  $('#stats').innerHTML=`<div class="marketFacts"><h2 class="label">${title}</h2><div class="metric">${metric}</div><div class="subline">${sub}</div></div>
+    ${breadth(series,port)}
     <div class="legend">${series.map(([label,val,,c])=>`<div><em style="background:${c}"></em>${label}<b>${val}</b></div>`).join('')}</div>`
   $('#median').innerHTML='중앙값 <b class="'+color(median)+'">'+(median===null?'—':signed(median))+'</b>'
   const bars=$('#bars')
   if(!rows.length) {bars.innerHTML='<p>표시할 등락률이 없습니다.</p>'; return}
-  const palette=['#3473eb','#528af4','#6da1fb','#91b8ff','#b0bccb','#ff9ba1','#ff838a','#f86672','#f34656']
+  const palette=['#234e9e','#3966bb','#547fc8','#7d9fda','var(--neutral)','#efa1a8','#e47783','#d95162','#bb354a']
   bars.classList.toggle('filtered',bin!==null)
   bars.innerHTML=bins.map((count,i)=>{
     const label=limits[i]+' · '+n(count)+'종목'
@@ -306,6 +287,7 @@ function render() {
 function reset() {
   view=Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'market'
   $('#title').textContent=pages[view]
+  $('.edition').textContent={market:'Market Insight',portfolio:'Portfolio Review',watch:'Watchlist'}[view]
   document.title='QuantPort · '+pages[view]
   for (const link of all('nav a')) {
     if(link.hash==='#'+view) link.setAttribute('aria-current','page')
@@ -421,7 +403,7 @@ window.addEventListener('hashchange',()=>{reset();window.scrollTo(0,0)})
 window.addEventListener('keydown',e=>{
   if(e.key==='/'&&!$('#workspace').hidden&&!$('dialog[open]')&&document.activeElement!==$('#query input')){e.preventDefault();$('#query input').focus()}
 })
-glassArt();restore();reset()
+restore();reset()
 if(location.protocol==='file:'){issue='OFFLINE';render()} else {
   update()
   const refreshVisible=()=>{if(!document.hidden&&(publicView||!local()))update()}

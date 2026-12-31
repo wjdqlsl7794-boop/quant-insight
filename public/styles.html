@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f5f7f9">
+<meta name="theme-color" content="#ffffff">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>QuantPort · 스타일 &amp; ETF</title>
 <link rel="icon" href="/logo.svg">
@@ -39,10 +39,15 @@
     <a id="mode" href="/admin"><svg aria-hidden="true"><use href="#user"/></svg>관리자</a>
   </div>
 </div></header>
-<main class="wrap">
-<div class="folio">STYLE STRATEGY</div>
-  <div class="heading"><div class="titleBlock"><h1>스타일 &amp; ETF</h1></div><button id="upload">미국 ETF 가져오기</button>
+<div class="cover">
+  <div class="wrap">
+    <div class="folio"><i aria-hidden="true"></i>Quantitative Research</div>
+    <div class="edition" lang="en">Style Strategy</div>
+    <div class="heading"><div class="titleBlock"><h1>스타일 &amp; ETF</h1></div><button id="upload">미국 ETF 가져오기</button>
     <input id="file" type="file" accept=".csv,text/csv" hidden></div>
+  </div>
+</div>
+<main class="wrap">
   <p role="status" id="alert"></p>
   <div class="switches" id="universe"></div>
   <section id="local">

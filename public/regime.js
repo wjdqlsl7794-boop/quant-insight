@@ -30,7 +30,12 @@ const labels=[
   ['10년 기대인플레이션','USGGBE10','%','T10YIE'],['10년 실질금리','H15X10YR','%','FII10'],
   ['Baa 회사채 OAS','LCB1OAS','%p'],['글로벌 금융 스트레스','GFSI','']
 ]
-const phases={Recovery:['회복','#12a490'],Expansion:['확장','#3778d6'],Slowdown:['둔화','#e39427'],Contraction:['수축','#ce5569']}
+const phases={
+  Recovery:['회복','var(--phase-recovery,#0b9886)'],
+  Expansion:['확장','var(--phase-expansion,#0059d5)'],
+  Slowdown:['둔화','var(--phase-slowdown,#d09a29)'],
+  Contraction:['수축','var(--phase-contraction,#cf516b)']
+}
 const name=p=>phases[p]?.[0]??'미판정'
 const storageKey='quantport.macro.model-b.v1'
 const num=(n,d=4)=>Number.isFinite(n)?(n>0?'+':'')+n.toFixed(d):'—'
@@ -175,7 +180,7 @@ function inspect() {
     const v=s.blocks[i],w=50*Math.abs(v)/scale
     bar.style.left=(v>=0?50:50-w)+'%'
     bar.style.width=w+'%'
-    if(v<0) bar.style.background='var(--down)'
+    bar.style.background=v<0?'var(--quiet)':'var(--chart-ink,#344e91)'
     track.append(bar)
     row.append(el('span',label),track,el('b',num(v/7,3)))
     bars.append(row)
@@ -190,32 +195,40 @@ function plot(keep=false) {
   for (const button of document.querySelectorAll('#macroRange button')) button.setAttribute('aria-pressed',String(+button.dataset.n===range))
   slider.max=n-1
   if(!keep) slider.value=n-1
-  const w=Math.max(240,svg.clientWidth),h=svg.clientHeight||220,top=12,bottom=h-28
+  const w=Math.max(240,svg.clientWidth),h=svg.clientHeight||220,top=13,bottom=h-33
   const bound=Math.max(.1,Math.ceil(Math.max(...visible.map(v=>Math.abs(v.level)))*10)/10)
-  step=(w-55)/n
-  x=i=>40+(i+.5)*step
+  const left=42,right=w-10
+  step=(right-left)/n
+  x=i=>left+(i+.5)*step
   y=v=>top+(bottom-top)*(1-v/bound)/2
   svg.replaceChildren()
   svg.setAttribute('viewBox','0 0 '+w+' '+h)
-  visible.forEach((s,i)=>{
-    if (!s.regime) return
-    const fill=phases[s.regime][1]
-    svgEl('rect',{x:x(i)-step/2,y:top,width:step+.2,height:bottom-top,fill,opacity:.11})
-    svgEl('rect',{x:x(i)-step/2,y:bottom,width:step+.2,height:4,fill})
-  })
-  for (const ratio of [-1,-.5,0,.5,1]){
+  // One shaded span per uninterrupted regime avoids hairline seams between months.
+  for(let first=0;first<n;){
+    const phase=visible[first].regime
+    let end=first+1
+    while(end<n&&visible[end].regime===phase) end++
+    if(phase){
+      const span={x:left+first*step,width:(end-first)*step,fill:phases[phase][1]}
+      svgEl('rect',{...span,y:top,height:bottom-top,opacity:.075})
+      svgEl('rect',{...span,y:bottom+3,height:4})
+    }
+    first=end
+  }
+  for(const ratio of [-1,-.5,0,.5,1]){
     const v=ratio*bound
-    svgEl('line',{x1:40,x2:w-15,y1:y(v),y2:y(v),stroke:ratio?'var(--edge)':'var(--quiet)','stroke-dasharray':ratio?'3 4':'none'})
-    svgEl('text',{x:33,y:y(v)+4,'text-anchor':'end'},String(+v.toFixed(2)))
+    svgEl('line',{x1:left,x2:right,y1:y(v),y2:y(v),stroke:ratio?'var(--edge)':'var(--quiet)','stroke-width':ratio ? .8 : 1.2})
+    svgEl('text',{x:left-8,y:y(v)+4,'text-anchor':'end',fill:ratio?'var(--muted)':'var(--ink)'},v.toFixed(2))
   }
-  const ticks=Math.min(n,Math.max(2,Math.floor((w-40)/85)))
-  for (let j=0;j<ticks;j++) {
-    const i=Math.round((n-1)*j/(ticks-1))
-    svgEl('text',{x:j===0?40:j===ticks-1?w-15:x(i),y:h-5,'text-anchor':j===0?'start':j===ticks-1?'end':'middle'},visible[i].month)
+  const ticks=Math.min(n,Math.max(2,Math.floor((right-left)/86)+1))
+  for(let j=0;j<ticks;j++){
+    const i=ticks===1?0:Math.round((n-1)*j/(ticks-1))
+    const anchor=x(i)<left+25?'start':x(i)>right-25?'end':'middle'
+    svgEl('text',{x:x(i),y:h-6,'text-anchor':anchor},visible[i].month)
   }
-  svgEl('polyline',{points:visible.map((s,i)=>x(i)+','+y(s.level)).join(' '),fill:'none',stroke:'var(--ink)','stroke-width':2,'stroke-linejoin':'round'})
-  guide=svgEl('line',{y1:top,y2:bottom,stroke:'var(--muted)','stroke-dasharray':'3 3'})
-  dot=svgEl('circle',{r:4.5,fill:'var(--accent)',stroke:'var(--card)','stroke-width':2})
+  svgEl('polyline',{points:visible.map((s,i)=>x(i)+','+y(s.level)).join(' '),fill:'none',stroke:'var(--chart-ink,#344e91)','stroke-width':2.25,'stroke-linejoin':'round'})
+  guide=svgEl('line',{y1:top,y2:bottom,stroke:'var(--muted)','stroke-dasharray':'2 4','stroke-width':1})
+  dot=svgEl('circle',{r:5,fill:'var(--accent)',stroke:'var(--card)','stroke-width':2})
   inspect()
 }
 for(const [title,color] of Object.values(phases)){

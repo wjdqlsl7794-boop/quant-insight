@@ -173,14 +173,33 @@ function analyze() {
   out.append(el('p',format.selectedOptions[0].text+' · '+f.date+' – '+l.date+' · '+n(points.length)+'일'),info)
   if (points.length>1) {
     const chart=document.createElementNS('http://www.w3.org/2000/svg','svg')
-    chart.setAttribute('viewBox','0 0 360 94')
+    const w=Math.max(250,out.clientWidth-32),right=w-6
+    chart.setAttribute('viewBox','0 0 '+w+' 142')
     chart.setAttribute('role','img')
     chart.setAttribute('aria-label','거래일별 종가 추이')
-    const path=document.createElementNS(chart.namespaceURI,'polyline')
+    const draw=(tag,attrs,text='')=>{
+      const node=document.createElementNS(chart.namespaceURI,tag)
+      for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v)
+      node.textContent=text
+      chart.append(node)
+    }
     let lo=Infinity,hi=-Infinity
     for (const p of points){lo=Math.min(lo,p.close);hi=Math.max(hi,p.close)}
-    path.setAttribute('points',points.map((p,i)=>[3+354*i/(points.length-1),hi===lo?47:88-82*(p.close-lo)/(hi-lo)].join(',')).join(' '))
-    chart.append(path)
+    const priceLabel=v=>n(v).length>11?v.toExponential(3):n(v)
+    const left=8+7*Math.max(priceLabel(lo).length,priceLabel(hi).length)
+    const x=i=>left+(right-left)*i/(points.length-1),y=v=>hi===lo?61:111-100*(v-lo)/(hi-lo)
+    for(const value of hi===lo?[lo]:[lo,hi]){
+      const py=y(value)
+      draw('line',{x1:left,x2:right,y1:py,y2:py,stroke:'var(--edge)','stroke-width':1})
+      draw('text',{x:left-7,y:py+4,'text-anchor':'end',stroke:'none',fill:'var(--muted)','font-size':11},priceLabel(value))
+    }
+    const base=y(f.close)
+    draw('line',{x1:left,x2:right,y1:base,y2:base,stroke:'var(--quiet)','stroke-width':1,'stroke-dasharray':'3 4'})
+    draw('polyline',{points:points.map((p,i)=>x(i)+','+y(p.close)).join(' '),fill:'none',stroke:'var(--chart-ink,#344e91)','stroke-width':2})
+    draw('circle',{cx:right,cy:y(l.close),r:4.5,fill:'var(--accent)',stroke:'var(--card)','stroke-width':2})
+    for(const [px,anchor,date] of [[left,'start',f.date],[right,'end',l.date]]){
+      draw('text',{x:px,y:133,'text-anchor':anchor,stroke:'none',fill:'var(--muted)','font-size':11},date)
+    }
     out.append(chart,el('p','최저 '+n(lo)+' · 최고 '+n(hi)+' · 첫 종가 대비 변동률'))
   }
   if (l.volume!=null) out.append(el('p','마지막 거래량 '+n(l.volume)))
