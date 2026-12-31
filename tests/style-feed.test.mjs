@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { app } from '../server.mjs'
 import proxy from '../api/styles.js'
-import { styleFeed } from '../style-feed.mjs'
+import historyProxy from '../api/style-history.js'
+import { styleFeed, styleHistory } from '../style-feed.mjs'
 import { styleName } from '../public/style-names.js'
 
 const env = { KRX_API_KEY: 'private-test-key' }
@@ -33,9 +34,9 @@ function fixture(day, market) {
   return rows
 }
 
-function setup(change = () => null, time = clock) {
+function setup(change = () => null, time = clock, provider = styleFeed) {
   const calls = []
-  const feed = styleFeed({ env, clock: time, fetchImpl: async (endpoint, options) => {
+  const feed = provider({ env, clock: time, fetchImpl: async (endpoint, options) => {
     const url = new URL(endpoint), day = url.searchParams.get('basDd'), market = paths[url.pathname]
     calls.push({ day, market, url, options })
     const rows = fixture(day, market)
@@ -181,83 +182,93 @@ test('name-based screening labels preserve unknowns and distinguish value-up', (
   assert.equal(styleName('미분류'), '기타')
 })
 
-test('only the authenticated owner can trigger the style feed and read its private response', async t => {
-  const { feed, calls } = setup()
-  const password = 'test-only-owner-password'
-  const server = await app({
-    env: { ...env, PORT_PASSWORD: password, RENDER: 'true' }, styles: feed,
-    load: async now => ({ asOf: '2026-03-31', source: 'KRX', fetchedAt: now.toISOString(), stocks: [{ close: 100 }] }),
-  })
-  t.after(() => server.emit('close'))
-  async function request(method, url, cookie = '', body = '') {
-    const req = Object.assign(Readable.from([Buffer.from(body)]), {
-      method, url, headers: { cookie, 'content-type': 'application/json' }, socket: { remoteAddress: '127.0.0.1' },
+for (const { path, provider, prop, relay } of [
+  { path: '/api/styles', provider: styleFeed, prop: 'styles', relay: proxy },
+  { path: '/api/style-history', provider: styleHistory, prop: 'history', relay: historyProxy },
+]) {
+  test(path + ' permits owner-triggered collection and blocks anonymous access to cached data', async t => {
+    const { feed, calls } = setup(undefined, clock, provider)
+    const password = 'test-only-owner-password'
+    const server = await app({
+      env: { ...env, PORT_PASSWORD: password, RENDER: 'true' }, [prop]: feed,
+      load: async now => ({ asOf: '2026-03-31', source: 'KRX', fetchedAt: now.toISOString(), stocks: [{ close: 100 }] }),
     })
-    const res = {
-      headers: {},
-      setHeader(name, value) { this.headers[name.toLowerCase()] = value },
-      writeHead(status) { this.status = status },
-      end(raw) { this.data = JSON.parse(raw) },
+    t.after(() => server.emit('close'))
+    async function request(method, url, cookie = '', body = '') {
+      const req = Object.assign(Readable.from([Buffer.from(body)]), {
+        method, url, headers: { cookie, 'content-type': 'application/json' }, socket: { remoteAddress: '127.0.0.1' },
+      })
+      const res = {
+        headers: {},
+        setHeader(name, value) { this.headers[name.toLowerCase()] = value },
+        writeHead(status) { this.status = status },
+        end(raw) { this.data = JSON.parse(raw) },
+      }
+      await server.listeners('request')[0](req, res)
+      assert.equal(res.headers['cache-control'], 'private, no-store')
+      for (const secret of [password, env.KRX_API_KEY]) assert.ok(!JSON.stringify(res).includes(secret))
+      return res
     }
-    await server.listeners('request')[0](req, res)
-    assert.equal(res.headers['cache-control'], 'private, no-store')
-    for (const secret of [password, env.KRX_API_KEY]) assert.ok(!JSON.stringify(res).includes(secret))
-    return res
-  }
-  for (const cookie of ['', 'port_sid=invalid']) {
-    const reply = await request('GET', '/api/styles', cookie)
-    assert.equal(reply.status, 401)
-    assert.deepEqual(reply.data, { error: 'LOGIN' })
-  }
-  const login = await request('POST', '/api/market', '', JSON.stringify({ password }))
-  assert.equal(login.status, 200)
-  const cookie = login.headers['set-cookie'].split(';')[0]
-  for (const method of ['POST','DELETE']) assert.equal((await request(method, '/api/styles', cookie)).status, 405)
-  assert.equal(calls.length, 0)
-  const reply = await request('GET', '/api/styles', cookie)
-  assert.equal(reply.status, 200)
-  assert.equal(reply.data.source, 'KRX')
-  assert.equal(reply.data.warning, null)
-  assert.equal(reply.data.items.length, 6)
-  assert.equal(calls.length, 20)
-  assert.equal((await request('GET', '/api/styles')).status, 401)
-})
+    for (const cookie of ['', 'port_sid=invalid']) {
+      const reply = await request('GET', path, cookie)
+      assert.equal(reply.status, 401)
+      assert.deepEqual(reply.data, { error: 'LOGIN' })
+    }
+    const login = await request('POST', '/api/market', '', JSON.stringify({ password }))
+    assert.equal(login.status, 200)
+    const cookie = login.headers['set-cookie'].split(';')[0]
+    for (const method of ['POST','DELETE']) assert.equal((await request(method, path, cookie)).status, 405)
+    assert.equal(calls.length, 0)
+    const reply = await request('GET', path, cookie)
+    assert.equal(reply.status, 200)
+    assert.equal(reply.data.source, 'KRX')
+    assert.equal(reply.data.warning, null)
+    if (provider === styleHistory) {
+      assert.equal(reply.data.months.length, 12)
+      assert.equal(calls.length, 36)
+    } else {
+      assert.equal(reply.data.items.length, 6)
+      assert.equal(calls.length, 20)
+    }
+    assert.equal((await request('GET', path)).status, 401)
+  })
 
-test('style proxy accepts GET only, strips unrelated cookies and never forwards query overrides', async t => {
-  const original = process.env.RENDER_ORIGIN
-  t.after(() => {
-    if (original === undefined) delete process.env.RENDER_ORIGIN
-    else process.env.RENDER_ORIGIN = original
-  })
-  process.env.RENDER_ORIGIN = 'https://test-port.onrender.com'
-  const calls = []
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    calls.push({ url, options })
-    return Response.json({ source: 'KRX' })
-  })
-  async function request(method) {
-    const req = { method, headers: { cookie: 'a=private; port_sid=test; b=private' }, query: { source: 'arbitrary' } }
-    const res = {
-      headers: {},
-      setHeader(name, value) { this.headers[name.toLowerCase()] = value },
-      status(code) { this.code = code; return this },
-      json(data) { this.data = data },
+  test(path + ' proxy accepts GET only, strips unrelated cookies and never forwards query overrides', async t => {
+    const original = process.env.RENDER_ORIGIN
+    t.after(() => {
+      if (original === undefined) delete process.env.RENDER_ORIGIN
+      else process.env.RENDER_ORIGIN = original
+    })
+    process.env.RENDER_ORIGIN = 'https://test-port.onrender.com'
+    const calls = []
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      calls.push({ url, options })
+      return Response.json({ source: 'KRX' })
+    })
+    async function request(method) {
+      const req = { method, headers: { cookie: 'a=private; port_sid=test; b=private' }, query: { source: 'arbitrary' } }
+      const res = {
+        headers: {},
+        setHeader(name, value) { this.headers[name.toLowerCase()] = value },
+        status(code) { this.code = code; return this },
+        json(data) { this.data = data },
+      }
+      await relay(req, res)
+      assert.equal(res.headers['cache-control'], 'private, no-store')
+      return res
     }
-    await proxy(req, res)
-    assert.equal(res.headers['cache-control'], 'private, no-store')
-    return res
-  }
-  for (const method of ['POST','PUT','DELETE','HEAD']) assert.equal((await request(method)).code, 405)
-  assert.equal(calls.length, 0)
-  const reply = await request('GET')
-  assert.equal(reply.code, 200)
-  assert.deepEqual(reply.data, { source: 'KRX' })
-  assert.equal(calls.length, 1)
-  assert.equal(String(calls[0].url), 'https://test-port.onrender.com/api/styles')
-  assert.equal(calls[0].options.headers.cookie, 'port_sid=test')
-  assert.equal(calls[0].options.redirect, 'error')
-  assert.equal(calls[0].options.method, 'GET')
-})
+    for (const method of ['POST','PUT','DELETE','HEAD']) assert.equal((await request(method)).code, 405)
+    assert.equal(calls.length, 0)
+    const reply = await request('GET')
+    assert.equal(reply.code, 200)
+    assert.deepEqual(reply.data, { source: 'KRX' })
+    assert.equal(calls.length, 1)
+    assert.equal(String(calls[0].url), 'https://test-port.onrender.com' + path)
+    assert.equal(calls[0].options.headers.cookie, 'port_sid=test')
+    assert.equal(calls[0].options.redirect, 'error')
+    assert.equal(calls[0].options.method, 'GET')
+  })
+}
 
 test('scheduled and owner reads share one update and log aggregates only',async()=>{
   const events=[]
@@ -270,4 +281,191 @@ test('scheduled and owner reads share one update and log aggregates only',async(
   assert.equal(warm.snapshot,owner.snapshot)
   await feed.get()
   assert.deepEqual(events,[['style_snapshot','2026-03-31','KOSPI=2','KOSDAQ=1','KRX=1','ETF=0-AUTH','full=4']])
+})
+
+test('monthly history progresses by 12 closed KST months, filters sectors, shares calls and bridges batches', async () => {
+  let time = Date.parse('2026-12-31T14:59:59Z'), busy = 0, peak = 0
+  const { feed, calls } = setup(async ({ day, market, rows }) => {
+    peak = Math.max(peak, ++busy)
+    await Promise.resolve()
+    busy--
+    if (market === 'KOSPI' && day === '20251231') return response([])
+    rows.push({ ...rows[0], IDX_NM: '코스피 200 금융' })
+    return response(rows)
+  }, () => time, styleHistory)
+  assert.equal(calls.length, 0)
+  const [first, concurrent] = await Promise.all([feed.get(), feed.get()])
+  assert.equal(first.error, null)
+  assert.equal(first.snapshot.months, concurrent.snapshot.months)
+  assert.equal(first.snapshot.complete, false)
+  assert.equal(first.snapshot.loaded, 12)
+  assert.equal(first.snapshot.total, 132)
+  assert.equal(first.snapshot.start, '2015-12')
+  assert.equal(first.snapshot.end, '2026-11')
+  assert.equal(first.snapshot.months[0].asOf, '2025-12-30')
+  assert.equal(first.snapshot.months[0].items[0].return, null)
+  assert.equal(first.snapshot.retryAfterMs, 1500)
+  assert.equal(calls.length, 37)
+  for (const { day, market, url, options } of calls) {
+    assert.ok(['KOSPI', 'KOSDAQ', 'KRX'].includes(market))
+    assert.equal(url.origin, 'https://data-dbg.krx.co.kr')
+    assert.equal(options.headers.AUTH_KEY, env.KRX_API_KEY)
+    assert.equal(options.redirect, 'error')
+    assert.ok(day < '20261201')
+    if (day === '20251231') assert.equal(market, 'KOSPI')
+  }
+  // A caller cannot override the chosen markets, dates, cooldown or quota.
+  await feed.get({ source: 'ETF', force: true, month: '1900-01' })
+  assert.equal(calls.length, 37)
+  assert.ok(peak <= 2)
+  const march = first.snapshot.months.find(row => row.month === '2026-03')
+  assert.equal(march.items.length, 4)
+  const krx = march.items.find(i => i.market === 'KRX')
+  near(krx.return, .26)
+  near(krx.excess, .20975)
+  assert.deepEqual(Object.keys(krx).sort(), ['close','code','excess','market','name','return','style'])
+  // KST rolls into January. Only the new completed month and older gaps load.
+  time += 2000
+  let state = (await feed.get()).snapshot
+  assert.equal(state.end, '2026-12')
+  assert.equal(state.total, 133)
+  assert.equal(state.loaded, 24)
+  near(state.months.find(m => m.month === '2025-12').items[0].return, 0)
+  for (let i = 0; i < 10; i++) {
+    time += 1500
+    state = (await feed.get()).snapshot
+  }
+  assert.equal(state.loaded, 133)
+  assert.equal(state.complete, true)
+  assert.equal(state.retryAfterMs, 0)
+  assert.equal(state.months[0].month, '2015-12')
+  assert.equal(state.months[0].items[0].excess, null)
+  assert.equal(state.months.at(-1).month, '2026-12')
+  assert.equal(calls.length, 133 * 3 + 1)
+  assert.equal(new Set(calls.map(c => c.market + c.day)).size, calls.length)
+  time += 60_000
+  await feed.get()
+  assert.equal(calls.length, 133 * 3 + 1)
+})
+
+test('monthly gaps do not create multi-month returns, retry repairs only missing series', async () => {
+  let time = clock(), outage = true
+  const { feed, calls } = setup(({ day, market }) => {
+    if (outage && market === 'KRX' && day === '20260227') return response([])
+  }, () => time, styleHistory)
+  const first = await feed.get()
+  assert.equal(first.error, 'EMPTY')
+  assert.equal(first.snapshot.errors.KRX, 'EMPTY')
+  assert.equal(first.snapshot.retryAfterMs, 60_000)
+  const march = first.snapshot.months.at(-1)
+  assert.equal(march.items.find(i => i.market === 'KRX').return, null)
+  near(march.items.find(i => i.market === 'KOSDAQ').return, .26)
+  time += 60_000
+  outage = false
+  const next = await feed.get()
+  assert.equal(next.error, null)
+  assert.equal(calls.filter(c => c.day === '20260227' && c.market === 'KOSPI').length, 1)
+  assert.equal(calls.filter(c => c.day === '20260227' && c.market === 'KRX').length, 2)
+  near(next.snapshot.months.at(-1).items.find(i => i.market === 'KRX').excess, .20975)
+})
+
+test('history rejects malformed or denied series and never leaks credentials or stale unauthorized results', async () => {
+  let time = clock(), issue = null
+  const { feed, calls } = setup(({ market, rows }) => {
+    if (issue === 'error' && market === 'KOSPI') throw Error(env.KRX_API_KEY)
+    if (issue === 'date' && market === 'KOSPI') rows[0].BAS_DD = '20140101'
+    if (issue === market) return Response.json({ respCode: '401', respMsg: env.KRX_API_KEY })
+  }, () => time, styleHistory)
+  const first = await feed.get()
+  for (issue of ['error', 'date']) {
+    time += 60_000
+    const stale = await feed.get()
+    assert.equal(stale.error, 'UPSTREAM')
+    assert.deepEqual(stale.snapshot.months, first.snapshot.months)
+    assert.equal(stale.snapshot.fetchedAt, first.snapshot.fetchedAt)
+    assert.ok(!JSON.stringify(stale).includes(env.KRX_API_KEY))
+  }
+  time += 60_000
+  issue = 'KOSDAQ'
+  const partial = await feed.get()
+  assert.equal(partial.snapshot.errors.KOSDAQ, 'AUTH')
+  assert.ok(partial.snapshot.months.every(m => m.items.every(i => i.market !== 'KOSDAQ')))
+  assert.equal(calls.filter(c => c.market === 'KOSDAQ').length, 13)
+  time += 60_000
+  issue = 'KOSPI'
+  assert.deepEqual(await feed.get(), { snapshot: undefined, error: 'AUTH' })
+  assert.deepEqual(await feed.get(), { snapshot: undefined, error: 'AUTH' })
+  assert.deepEqual(await styleHistory({ env: {} }).get(), { snapshot: undefined, error: 'SETUP' })
+})
+
+test('monthly feed stops at batch and day limits, including holidays and rate limits', async () => {
+  let time = clock()
+  const { feed, calls } = setup(() => response([]), () => time, styleHistory)
+  for (let i = 0; i < 18; i++) {
+    const before = calls.length
+    const result = await feed.get()
+    assert.equal(result.snapshot, undefined)
+    assert.ok(calls.length - before <= 48)
+    time += 60_000
+  }
+  assert.equal(calls.length, 600)
+  assert.equal((await feed.get()).error, 'LIMIT')
+  const capped = setup(() => new Response(null, { status: 429 }), () => time, styleHistory)
+  assert.equal((await capped.feed.get()).error, 'LIMIT')
+  time += 3_600_000
+  await capped.feed.get()
+  assert.equal(capped.calls.length, 1)
+  time += 86_400_000
+  await capped.feed.get()
+  assert.equal(capped.calls.length, 2)
+})
+
+test('large synthetic 132-month history fits the private proxy and decodes losslessly', async () => {
+  let now = Date.parse('2026-12-30T08:00:00Z')
+  const { feed } = setup(({ day, market }) => {
+    const rows = Array.from({ length: 80 }, (_, i) => ({
+      BAS_DD: day, IDX_NM: market + ' 저변동성 ' + (i + 1),
+      CLSPRC_IDX: String(2310.23 + (i * 712 + Number(day)) % 5427),
+    }))
+    if (market === 'KOSPI') rows.push({ BAS_DD: day, IDX_NM: '코스피', CLSPRC_IDX: String(1931.04 + Number(day) % 2029) })
+    return response(rows)
+  }, () => now, styleHistory)
+  let snapshot
+  for (let i = 0; i < 11; i++) {
+    snapshot = (await feed.get()).snapshot
+    assert.ok(Buffer.byteLength(JSON.stringify({ ...snapshot, warning: null })) < 4_500_000)
+    now += 2000
+  }
+  assert.equal(snapshot.complete, true)
+  assert.equal(snapshot.months.length, 132)
+  assert.equal(snapshot.catalog.length, 241)
+  assert.equal(snapshot.months[0].items[0][2], null)
+  const decode = month => month.items.map(([i, close, value, excess]) =>
+    ({ ...snapshot.catalog[i], close, return: value, excess }))
+  const current = decode(snapshot.months.at(-1)), prior = decode(snapshot.months.at(-2))
+  assert.equal(current.length, 241)
+  const ref = current.find(item => item.name === '코스피')
+  assert.equal(current[0].name, 'KOSPI 저변동성 1')
+  near(current[0].return, current[0].close / prior[0].close - 1)
+  near(current[0].excess, current[0].return - ref.return)
+})
+
+test('new KST day revalidates a complete archive and retries failed checks without discarding the last good data', async () => {
+  let time = Date.parse('2016-02-01T00:00Z'), down = false
+  const { feed, calls } = setup(() => down ? new Response(null, { status: 503 }) : null, () => time, styleHistory)
+  const good = await feed.get()
+  assert.equal(good.snapshot.complete, true)
+  assert.equal(good.snapshot.total, 2)
+  down = true
+  time += 86_400_000
+  const stale = await feed.get()
+  assert.equal(stale.error, 'UPSTREAM')
+  assert.deepEqual(stale.snapshot.months, good.snapshot.months)
+  assert.equal(stale.snapshot.retryAfterMs, 60_000)
+  down = false
+  time += 60_000
+  const recovered = await feed.get()
+  assert.equal(calls.length, 10)
+  assert.equal(recovered.error, null)
+  assert.equal(recovered.snapshot.complete, true)
 })
