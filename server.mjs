@@ -13,6 +13,8 @@ const publicFiles = new Map([
   ['/data.js', ['data.js','text/javascript']], ['/history.js', ['history.js','text/javascript']],
   ['/factors.html', ['factors.html','text/html']], ['/factors.css', ['factors.css','text/css']],
   ...['factors','factor-store','factor-stats','factor-csv'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
+  ['/regime.html', ['regime.html','text/html']], ['/regime.css',['regime.css','text/css']],
+  ...['regime','regime-model','regime-input'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ['/model.js', ['model.js','text/javascript']]
 ])
 const safeEqual = (a, b) => {

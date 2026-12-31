@@ -1,4 +1,5 @@
-// Restrict FRED to Board of Governors H.15 public-domain series.
+// The dashboard uses public-domain H.15 series. Regime inputs also cite
+// the St. Louis Fed for its three Treasury spreads (citation required).
 const FRED = 'https://fred.stlouisfed.org/'
 const ECOS = 'https://ecos.bok.or.kr/'
 const TREASURY = 'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/'
@@ -129,6 +130,59 @@ export async function fetchFred({env={},fetchImpl=globalThis.fetch,now=new Date(
     return latest(s,FRED+'series/'+s.id,data.observations.map(row=>[row?.date,row?.value]),range)
   }))
   return result('FRED','api',FRED,credit+'. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.',items)
+}
+
+const regimeIds=['T10Y2Y','T5YIE','T10YIE','FII10']
+const regimeStart='2015-01-01'
+const regimeCredit='Federal Reserve Bank of St. Louis (T10Y2Y, T5YIE, T10YIE) and Board of Governors of the Federal Reserve System (US) (FII10) via FRED. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.'
+
+function monthlyPoints(data,end) {
+  const rows=data?.observations
+  if (!Array.isArray(rows) || (data.count!=null && Number(data.count)!==rows.length)) fail('INVALID')
+  const points=[]
+  let prior=''
+  for (const row of rows) {
+    // FRED labels a monthly observation with the first of the month,
+    // even when its value is the last available rate of that month.
+    const date=row?.date
+    if (typeof date!=='string' || !/^20\d\d-(0[1-9]|1[0-2])-01$/.test(date) ||
+        date<regimeStart || date>end || date<=prior) fail('INVALID')
+    prior=date
+    if (row.value==='.') continue
+    if (typeof row.value!=='string' || !/^[+-]?\d+(?:\.\d+)?$/.test(row.value) ||
+        Math.abs(Number(row.value))>100) fail('INVALID')
+    points.push({month:date.slice(0,7),value:Number(row.value)})
+  }
+  if (!points.length) fail('EMPTY')
+  return points
+}
+
+// Only finished US months. Keep rate levels in percent and curve in percentage
+// points. Do not fill gaps or replace a failed series with a different measure.
+export async function fetchRegime({env={},fetchImpl=globalThis.fetch,now=new Date()}={}) {
+  const key=env.FRED_API_KEY?.trim()
+  const us=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'numeric'})
+  const parts=Object.fromEntries(us.formatToParts(now).map(p=>[p.type,p.value]))
+  const end=iso(Date.UTC(+parts.year,+parts.month-1,0))
+  const items=await Promise.all(regimeIds.map(async id=>{
+    const url=FRED+'series/'+id
+    try {
+      if (!key) fail('KEY_REQUIRED')
+      if (!/^[a-z0-9]{32}$/.test(key)) fail('AUTH')
+      const query=new URLSearchParams({
+        api_key:key, series_id:id, file_type:'json',
+        // H.15 real yield is the native monthly average, not the last daily observation.
+        ...(id==='FII10'?{}:{frequency:'m',aggregation_method:'eop'}),
+        observation_start:regimeStart, observation_end:end, sort_order:'asc', limit:'1000'
+      })
+      const data=await download(fetchImpl,'https://api.stlouisfed.org/fred/series/observations?'+query)
+      return {id,url,points:monthlyPoints(data,end)}
+    } catch (err) {
+      const error=['AUTH','KEY_REQUIRED','INVALID','EMPTY','LIMIT'].includes(err?.code)?err.code:'UPSTREAM'
+      return {id,url,points:[],error}
+    }
+  }))
+  return {source:'FRED',credit:regimeCredit,items}
 }
 
 export async function fetchEcos({env={},fetchImpl=globalThis.fetch,now=new Date()}={}) {

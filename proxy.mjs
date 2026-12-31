@@ -12,7 +12,7 @@ export async function relay(req,res,op) {
   if (method !== 'GET' && (!req.headers['content-type']?.startsWith('application/json') ||
       req.headers['sec-fetch-site'] === 'cross-site')) return error(403,'FORBIDDEN')
   const id=isData?req.query?.source:null
-  if (isData && !['fred','ecos','dart'].includes(id)) return error(400,'SOURCE')
+  if (isData && !['fred','ecos','dart','regime'].includes(id)) return error(400,'SOURCE')
   const cookie = !isData && req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('port_sid='))
   const body = method === 'POST' ? JSON.stringify(req.body || {}) : undefined
   if (body?.length > 1024) return error(413,'SIZE')
