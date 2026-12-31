@@ -102,6 +102,7 @@ def read_book(book):
         if sheet not in sheets:
             raise ValueError(sheet + ' 시트가 없습니다.')
         date_col, mapping, seen = None, {}, set()
+        spread_col = None
         for row in xml(sheets[sheet]).iterfind('{*}sheetData/{*}row'):
             where = f"{sheet} {row.get('r')}행"
             cells = {}
@@ -116,6 +117,8 @@ def read_book(book):
             if date_col is None:
                 dates = [k for k, (v, _) in cells.items() if v.lower() == 'date']
                 if not dates:
+                    if sheet == '경기변수2' and cells.get('D', ('',))[0] == 'US 10Y-2Y':
+                        spread_col = 'D'
                     continue
                 if len(dates) != 1 or dates[0] not in ('A', 'B'):
                     raise ValueError(where + ' · Date 열이 불명확합니다.')
@@ -129,6 +132,9 @@ def read_book(book):
                     for j, (head, key) in enumerate(zip(headers, keys), 1):
                         col = chr(ord(date_col) + j)
                         label = cells.get(col, ('',))[0].lower().replace(' ', '')
+                        if not label and key == KEYS[3] and col == spread_col:
+                            mapping[col] = key
+                            continue
                         if not label.startswith(head.lower().replace(' ', '')):
                             raise ValueError(f'{where} · {col}열에서 {head}을 찾을 수 없습니다.')
                         mapping[col] = key
@@ -147,6 +153,9 @@ def read_book(book):
                     if not text or (text == '#ERROR' and key in KEYS[3:5]):
                         continue
                     values[key] = number(text, 100 if percent else 1)
+                if spread_col and KEYS[3] in values and (LONG not in values or SHORT not in values or
+                        not math.isclose(values[KEYS[3]], values[LONG]-values[SHORT], abs_tol=1e-6)):
+                    raise ValueError('10년-2년 스프레드가 원금리와 불일치합니다.')
             except ValueError as exc:
                 raise ValueError(f'{where} · {exc}') from exc
         if not seen:
