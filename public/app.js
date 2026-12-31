@@ -9,21 +9,23 @@ const icon = id=>`<svg aria-hidden="true"><use href="#${id}"/></svg>`
 const day = x=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(x))
 const won = x=>x>=1e12?(x/1e12).toFixed(2)+'조':n(Math.round(x/1e8))+'억'
 const pages={market:'시장 현황',portfolio:'내 포트폴리오',watch:'관심 종목'}
-const demo=sample()
+const offline=location.protocol==='file:'
+const demo=offline?sample():{stocks:[]}
 let data=demo, market='ALL', view='market', term='', bin=null, page=1, size=15
 let field='value', desc=true, visible=[], editing, busy=false, toastId, issue='LOADING'
 const local=()=> data===demo
 const key=()=> 'port.v1.' + (local()?'sample':'personal')
 let weights={}, watch=new Set()
 const messages={
-  SETUP:'데이터 연결 전입니다. 가상 종목과 예시 가격으로 기능을 살펴볼 수 있습니다.',
-  LOGIN:'접속 비밀번호를 입력하면 실제 종가를 확인할 수 있습니다. 현재는 예시 화면입니다.',
+  SETUP:'서버의 데이터 연결 설정을 확인해 주세요.',
+  ACCESS_SETUP:'Render에서 접속용 PORT_PASSWORD를 설정한 후 다시 확인해 주세요. 거래소 인증키와는 다른 비밀번호를 사용하세요.',
+  LOGIN:'개인 포트폴리오와 국내 주식 종가를 확인하세요.',
   LIMIT:'인증 시도가 많습니다. 1분 뒤 다시 시도해 주세요.',
   PASSWORD:'접속 비밀번호가 일치하지 않습니다.',
   AUTH:'원천 데이터 인증이 거절되었습니다. 키 유효기간과 API별 승인 상태를 확인해 주세요.',
   EMPTY:'최근 14일 내에 검증된 새 거래일을 찾지 못했습니다.',
   UPSTREAM:'거래소 응답이 지연됐거나 데이터 검증을 통과하지 못했습니다.',
-  LOADING:'서버 연결을 확인 중입니다. 현재 가상 종목을 표시합니다.',
+  LOADING:'서버에서 최신 거래일을 확인하고 있습니다.',
   OFFLINE:'오프라인 미리보기입니다. 모든 종목과 가격은 가상 데이터입니다.',
   COLD:'서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.',
   UPDATE:'데이터 갱신에 실패했습니다. 서버 설정을 확인해 주세요.'
@@ -35,8 +37,9 @@ function toast(msg) {
   toastId=setTimeout(()=>$('#toast').hidden=true,2600)
 }
 function restore() {
-  const initial=local()?{weights:{X10000:240,X10002:180,X10003:170,X10004:130,X10007:120,X10009:90},watch:['X10000','X10002','X10004','X10005']}: {}
+  const initial=offline?{weights:{X10000:240,X10002:180,X10003:170,X10004:130,X10007:120,X10009:90},watch:['X10000','X10002','X10004','X10005']}: {}
   weights={}; watch=new Set()
+  if(local()&&!offline) return
   try {
     const saved=JSON.parse(localStorage.getItem(key())) || initial
     for (const [k,v] of Object.entries(saved.weights || {})) weights=setWeight(weights,k,v)
@@ -54,6 +57,7 @@ function mesh() {
     lines+=`<path d="M 169 ${y+48} C 312 ${y+124}, ${365+j*2} ${y-148}, 474 ${y-25} S 599 ${y+8} 659 ${y-144}" fill="none" stroke="url(#wave)" stroke-width="1"/>`
   }
   $('#mesh').innerHTML=`<defs><linearGradient id="wave" x1="0%" x2="100%"><stop stop-color="#76b2f9" stop-opacity="0"/><stop offset=".47" stop-color="#83b6fa" stop-opacity=".24"/><stop offset=".86" stop-color="#bcfcac" stop-opacity=".72"/><stop offset="1" stop-color="#d1ff74"/></linearGradient><linearGradient id="fade" x2="0" y2="1"><stop offset=".28" stop-color="white"/><stop offset=".79" stop-color="black"/></linearGradient><mask id="cut"><rect width="600" height="248" fill="url(#fade)"/></mask></defs><g mask="url(#cut)">${lines}</g>`
+  $('#entryWave').innerHTML=$('#mesh').innerHTML.replaceAll('wave','frontwave').replaceAll('fade','frontfade').replaceAll('cut','frontcut')
 }
 function summary(rows) {
   const port=view==='portfolio'
@@ -133,8 +137,30 @@ function drawTable() {
   const pagelink=(p,label,disabled)=>`<button data-page="${p}" class="${p===page?'active':''}" ${disabled?'disabled':''}>${label}</button>`
   $('#pages').innerHTML=last===1?'':pagelink(page-1,'‹',page===1)+Array.from({length:Math.min(5,last)},(_,i)=>pagelink(first+i,first+i,false)).join('')+pagelink(page+1,'›',page===last)
 }
+async function checkFeed() {
+  try {
+    const r=await fetch('/api/refresh',{cache:'no-store',signal:AbortSignal.timeout(155000)})
+    const result=await r.json()
+    $('#feedStatus').textContent=r.ok&&result.ok&&result.asOf
+      ? result.source+' · '+result.asOf.replaceAll('-','.')+' 종가 · '+n(result.count)+'종목'
+      : result.error==='AUTH'?'데이터 인증 확인 필요':'최신 종가 수집 대기'
+  } catch { $('#feedStatus').textContent='시세 서버 연결 대기' }
+}
 function render() {
   const status=issue || data.warning
+  const locked=!offline&&local()
+  $('#workspace').hidden=locked
+  $('#entry').hidden=!locked
+  if(locked){
+    const login=['LOGIN','PASSWORD','LIMIT'].includes(status)
+    document.title='QuantPort · '+(login?'로그인':'연결 확인')
+    $('#entryTitle').textContent=login?'로그인':status==='LOADING'?'시장 데이터 연결 중':'연결 확인이 필요합니다'
+    $('#entryNote').textContent=messages[status]||messages.UPDATE
+    $('#login').hidden=!login
+    $('#recheck').hidden=login||status==='LOADING'
+    if(status!=='LOADING'&&status!=='PASSWORD'&&status!=='LIMIT') checkFeed()
+    return
+  }
   $('#state').textContent=local()?'예시 데이터':status?'갱신 지연':data.source==='FSC'?'금융위원회':'KRX 연결'
   $('#state').classList.toggle('ok',!local()&&!status)
   $('#date').textContent=local()?'가상 데이터 · 일별 종가 미리보기':data.asOf.replaceAll('-','.')+' 종가  ·  '+day(data.fetchedAt)+' 수집'
@@ -148,7 +174,7 @@ function render() {
 function reset() {
   view=Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'market'
   $('#title').textContent=pages[view]
-  document.title='Port · '+pages[view]
+  document.title='QuantPort · '+pages[view]
   for (const link of all('nav a')) {
     if(link.hash==='#'+view) link.setAttribute('aria-current','page')
     else link.removeAttribute('aria-current')
@@ -158,16 +184,15 @@ function reset() {
   render()
 }
 function connect() {
-  const isSetup=['SETUP','OFFLINE','LOADING'].includes(issue)
-  $('#detail').textContent=issue==='SETUP'?'Render에서 PORT_PASSWORD(16자 이상)와 KRX_API_KEY 또는 DATA_GO_KR_KEY를 설정하세요. Vercel에서 접속하는 경우 RENDER_ORIGIN도 필요합니다.': messages[issue||data.warning] || '연결됨 · 마지막 수집 '+day(data.fetchedAt)
-  $('#login').hidden=isSetup||!local()
-  $('#logout').hidden=local()&&['SETUP','LOGIN','LOADING','OFFLINE','PASSWORD'].includes(issue)
+  $('#detail').textContent=messages[issue||data.warning] || '연결됨 · 마지막 수집 '+day(data.fetchedAt)
+  $('#logout').hidden=local()
   if(!$('#connect').open) $('#connect').showModal()
 }
 async function update(method='GET',payload) {
   if (busy) return
   if(location.protocol==='file:') {issue='OFFLINE';render();connect();return}
   busy=true;$('#refresh').disabled=true
+  $('#login button').disabled=$('#recheck').disabled=true
   const wasLocal=local()
   try {
     const r=await fetch('/api/market',{method,headers:{'Content-Type':'application/json'},cache:'no-store',body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(155000)})
@@ -178,12 +203,19 @@ async function update(method='GET',payload) {
       if(method==='POST')toast(data.warning?'기존 종가를 유지했습니다.':'종가 기준일 '+data.asOf)
     } else {
       issue=reply.error||'UPDATE'
-      if(r.status===401||issue==='SETUP') data=demo
-      if(payload?.password||$('#connect').open)connect()
+      if(r.status===401||['SETUP','ACCESS_SETUP'].includes(issue)) data=demo
+      if(local()) $('#connect').close()
+      else if($('#connect').open)connect()
     }
   } catch { issue='COLD'; if($('#connect').open) connect() }
   finally {
     busy=false;$('#refresh').disabled=false
+    $('#login button').disabled=$('#recheck').disabled=false
+    if(local()&&!wasLocal){
+      visible=[];editing=null
+      for(const sel of ['tbody','#stats','#bars','#selection','#security','#code','#available','#source','#count','#range','#date','#median','#toast']) $(sel).replaceChildren()
+      $('#weightForm').reset()
+    }
     if(local()!==wasLocal) {$('#editor').close();restore();reset()} else render()
   }
 }
@@ -233,6 +265,7 @@ document.addEventListener('click',e=>{
 $('#remove').onclick=()=>apply(0)
 $('#weightForm').onsubmit=e=>{e.preventDefault();apply(Number($('#weightForm input').value))}
 $('#login').onsubmit=e=>{e.preventDefault();const password=$('#login input').value;$('#login').reset();update('POST',{password})}
+$('#recheck').onclick=()=>{issue='LOADING';render();update()}
 $('#settings').onclick=$('#noticeAction').onclick=connect
 $('#logout').onclick=()=>update('DELETE')
 $('#refresh').onclick=()=>local()&&['SETUP','LOGIN','OFFLINE'].includes(issue)?connect():update('POST',{refresh:true})
@@ -240,7 +273,7 @@ $('#export').onclick=download
 $('#query input').oninput=e=>{term=e.target.value;page=1;drawTable()}
 window.addEventListener('hashchange',reset)
 window.addEventListener('keydown',e=>{
-  if(e.key==='/'&&!$('dialog[open]')&&document.activeElement!==$('#query input')){e.preventDefault();$('#query input').focus()}
+  if(e.key==='/'&&!$('#workspace').hidden&&!$('dialog[open]')&&document.activeElement!==$('#query input')){e.preventDefault();$('#query input').focus()}
 })
 mesh();restore();reset()
 if(location.protocol==='file:'){issue='OFFLINE';render()} else {

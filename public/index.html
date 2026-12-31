@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f5f6f8">
-<title>Port · 국내 주식</title>
+<title>QuantPort · 국내 주식</title>
 <link rel="icon" href="/logo.svg">
 <link rel="stylesheet" href="/ui.css">
 <script src="/app.js" type="module"></script>
@@ -18,8 +18,31 @@
 <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
 <symbol id="gear" viewBox="0 0 24 24"><path d="M2 7h5m4 0h11M2 17h11m4 0h5"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
 </svg>
+<section id="entry" aria-label="QuantPort 접속">
+  <div class="entryCard">
+    <div class="entryCover">
+      <div class="brand"><img src="/logo.svg" alt="" width="40" height="40">QuantPort</div>
+      <svg id="entryWave" aria-hidden="true" viewBox="0 0 600 248" preserveAspectRatio="none"></svg>
+      <div class="entryInfo">
+        <b>KOSPI &nbsp; / &nbsp; KOSDAQ</b>
+        <p id="feedStatus" aria-live="polite">일별 종가 확인 중</p>
+      </div>
+    </div>
+    <div class="entryForm">
+      <h1 id="entryTitle">시장 데이터 연결 중</h1>
+      <p id="entryNote" role="status">서버에서 최신 거래일을 확인하고 있습니다.</p>
+      <form id="login" hidden>
+        <label>접속 비밀번호<input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>
+        <button class="primary">로그인</button>
+      </form>
+      <button id="recheck" hidden>다시 확인</button>
+      <p class="entrySchedule">자동 갱신 · 한국시간 기준<br>월–토 08:20 &nbsp; / &nbsp; 월–금 13:35</p>
+    </div>
+  </div>
+</section>
+<div id="workspace" hidden>
 <header><div class="wrap top">
-<a class="brand" href="#market"><img src="/logo.svg" alt="" width="35" height="35">Port</a>
+<a class="brand" href="#market"><img src="/logo.svg" alt="" width="35" height="35">QuantPort</a>
 <nav aria-label="화면 선택"><a href="#market">시장 현황</a><a href="#portfolio">내 포트폴리오</a><a href="#watch">관심 종목</a></nav>
 <div class="topright"><span id="state" class="pill">연결 확인 중</span><button id="settings" title="데이터 연결" class="icon" aria-label="데이터 연결"><svg><use href="#gear"/></svg></button></div>
 </div></header>
@@ -43,12 +66,12 @@
 <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
 <div class="pagination"><span id="range"></span><div id="pages"></div></div>
 </section>
-<footer><span id="source"></span><span>Port &nbsp; / &nbsp; KST 기준</span></footer>
+<footer><span id="source"></span><span>QuantPort &nbsp; / &nbsp; KST 기준</span></footer>
 </main>
+</div>
 <dialog id="connect">
 <div class="dialogTop"><h2>데이터 연결</h2><button class="close icon" aria-label="닫기">×</button></div>
 <p id="detail"></p>
-<form id="login"><label>Port 접속 비밀번호<input name="password" type="password" autocomplete="current-password" required maxlength="200"></label><p class="muted">거래소 인증키는 서버에서만 관리합니다.</p><button class="primary">연결</button></form>
 <button id="logout" hidden>로그아웃</button>
 <p class="muted">수집 시도 시간은 월~토 08:20, 월~금 13:35입니다. 데이터가 발표되지 않은 날에는 이전 거래일 종가가 표시됩니다.</p>
 </dialog>
