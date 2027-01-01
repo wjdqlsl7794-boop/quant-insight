@@ -19,7 +19,7 @@ import {fileURLToPath} from 'node:url'
 
 const repo='wjdqlsl7794-boop/quant-insight'
 const slots={'0 21':'06:00','30 21':'06:30','50 21':'06:50','0 22':'07:00','45 6':'15:45','0 7':'16:00',
-  '15 7':'16:15','0 9':'18:00','20 23':'08:20','35 4':'13:35'}
+  '15 7':'16:15','0 8':'17:00','0 9':'18:00','45 9':'18:45','20 23':'08:20','35 4':'13:35'}
 export function newBook(){return {schema:4,runs:[],releases:[],revisions:[],study}}
 const now=()=>new Date().toISOString()
 export function capture(book,rows,at){
@@ -144,7 +144,7 @@ export async function refresh(book,log,{read=collect,publish=store,prices=equity
       const sectorLedger=await updateSectors(book,log,profiles,validBook)
       // Use only the committed classification ledger for this job's audit.
       if(!acceptSectors([...sectorBaseline,...(book.sectorUpdates||[])]))throw Error('SECTOR_ORDER')
-      if(['06:30','06:50','16:00','manual'].includes(slot)){
+      if(['06:30','06:50','16:00','17:00','manual'].includes(slot)){
         try{
           const {days}=await prices()
           const {pairs,asOf}=auditBasket(days)
@@ -171,7 +171,7 @@ export async function refresh(book,log,{read=collect,publish=store,prices=equity
           log.disclosed=d.asOf
         }catch{log.issues.push('filings')}
       }
-      if(['07:00','16:15','18:00','manual'].includes(slot)){
+      if(['07:00','16:15','17:00','18:00','18:45','manual'].includes(slot)){
         step='publish'
         const draft=structuredClone(book)
         capture(draft,model.series,clock())
