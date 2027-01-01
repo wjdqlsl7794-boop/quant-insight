@@ -14,7 +14,9 @@ function joint(panel){
   const ids=Object.keys(panel.names)
   const map=new Map()
   for(const row of panel.rows){
-    if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(row.month))throw Error('월 형식 오류')
+    // Device archives include KoreaFactors observations from 1980 onward.
+    // Only exact calendar matches with a classified month enter the analysis.
+    if(!/^(?:19|20)\d\d-(0[1-9]|1[0-2])$/.test(row.month))throw Error('월 형식 오류')
     const t=serial(row.month)
     if(map.has(t))throw Error('중복 관측월')
     if(ids.every(k=>valid(row[k]))&&(!panel.benchmark||valid(row[panel.benchmark])))map.set(t,row)
