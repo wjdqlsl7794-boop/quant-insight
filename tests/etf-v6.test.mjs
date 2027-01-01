@@ -171,3 +171,32 @@ test('KRX diagnostics isolate rejected ETF fields and transport failures without
     for(const value of [secret,env.KRX_API_KEY,product.code])assert.equal(JSON.stringify(events).includes(value),false)
   }
 })
+
+test('owner ETF feed quarantines invalid underlying labels by instrument and date without silently bridging gaps',async()=>{
+  const hidden='reject-this-label'
+  async function run(duplicate){
+    const events=[]
+    const feed=styleFeed({clock,env,log:(...args)=>events.push(args),fetchImpl:async url=>{
+      const d=new URL(url).searchParams.get('basDd')
+      const row={BAS_DD:d,ISU_NM:product.name,ISU_CD:product.code,TDD_CLSPRC:'125',NAV:'123',IDX_IND_NM:'코스피'}
+      const bad={...row,ISU_CD:'112233',IDX_IND_NM:'<'+hidden+'>'}
+      const gap={...row,ISU_CD:'223344',IDX_IND_NM:d==='20261229'?'코스피':env.KRX_API_KEY}
+      return Response.json({OutBlock_1:url.includes('etf_bydd')?[bad,duplicate?bad:row,gap]:[{BAS_DD:d,IDX_NM:'코스피',CLSPRC_IDX:'100'}]})
+    }})
+    const {snapshot}=await feed.get()
+    for (const s of [hidden,env.KRX_API_KEY,'112233']) assert.equal(JSON.stringify({events,snapshot}).includes(s),false)
+    return {events,snapshot}
+  }
+  const {events,snapshot}=await run(false)
+  assert.deepEqual(snapshot.errors,{})
+  const funds=snapshot.items.filter(row=>row.kind==='etf')
+  assert.deepEqual(funds.map(row=>row.code),[product.code,'223344'])
+  assert.equal(funds[0].returns['1M'],0)
+  assert.equal(funds[1].returns['1M'],null)
+  assert.equal(funds[1].navReturns['1M'],null)
+  assert.deepEqual(events.filter(e=>e[0]==='style_quarantine').map(e=>e.at(-1)),[1,2,2,2,2])
+  assert.deepEqual(events.at(-1),['style_etf_coverage','2026-12-29','close=2','nav=2','priceFull=1','navFull=1'])
+  const dup=await run(true)
+  assert.deepEqual(dup.snapshot.errors,{ETF:'UPSTREAM'})
+  assert.deepEqual(dup.events[0],['style_diagnostic','ETF','DUPLICATE'])
+})
