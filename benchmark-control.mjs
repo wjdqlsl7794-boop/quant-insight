@@ -5,23 +5,24 @@ export function fscControl({env,fetchControl,fetchImpl,clock,minimumCount}) {
   let minute = -1, starts = 0
   const fail = (reason,status=503) => ({status,reason})
   async function load(date) {
-    const key = (env.BENCHMARK_FSC_CONTROL_ONLY === '1' ? env.BENCHMARK_FSC_CONTROL_KEY : env.DATA_GO_KR_KEY)?.trim()
+    const key = env.FINANCE_API_KEY?.trim() || (env.BENCHMARK_FSC_CONTROL_ONLY === '1' ? env.BENCHMARK_FSC_CONTROL_KEY : env.DATA_GO_KR_KEY)?.trim()
     if (!key) return fail('UNIVERSE_CONTROL_NOT_CONFIGURED')
-    let proof, rows
+    let proof, rows, receipt
+    const upstreamFailure = reason => ({...fail(reason),receipt})
     const day = date.replaceAll('-','')
     try {
       rows = await fetchControl(fetchImpl,key,day,['KOSPI'],receipt=>{proof=receipt},
-        {codesOnly:true,signal:AbortSignal.timeout(22000)})
+        {codesOnly:true,observeResult:value=>{receipt=value},signal:AbortSignal.timeout(22000)})
     } catch (error) {
-      if (error?.code === 'AUTH') return fail('UNIVERSE_CONTROL_SOURCE_AUTH')
-      if (['UPSTREAM','SCHEMA','FORMAT'].includes(error?.code)) return fail('UNIVERSE_CONTROL_INVALID')
-      return fail('UNIVERSE_CONTROL_UNAVAILABLE')
+      if (error?.code === 'AUTH') return upstreamFailure('UNIVERSE_CONTROL_SOURCE_AUTH')
+      if (['UPSTREAM','SCHEMA','FORMAT'].includes(error?.code)) return upstreamFailure('UNIVERSE_CONTROL_INVALID')
+      return upstreamFailure('UNIVERSE_CONTROL_UNAVAILABLE')
     }
-    if (Array.isArray(rows) && !rows.length) return fail('UNIVERSE_CONTROL_EMPTY')
+    if (Array.isArray(rows) && !rows.length) return upstreamFailure('UNIVERSE_CONTROL_EMPTY')
     if (!Array.isArray(rows) || proof?.source !== 'FSC_TOTAL_COUNT' || proof.day !== day ||
         !Number.isSafeInteger(proof.total) || !Number.isSafeInteger(proof.pages) || proof.pages < 1 ||
         proof.kospi !== rows.length || proof.total < rows.length || rows.length < minimumCount)
-      return fail('UNIVERSE_CONTROL_INVALID')
+      return upstreamFailure('UNIVERSE_CONTROL_INVALID')
     const codes = new Set(rows.map(r=>r.code))
     if (codes.size !== rows.length || rows.some(r=>r.market!=='KOSPI' || !/^[0-9A-Z]{6}$/.test(r.code) || r.code==='000000'))
       return fail('UNIVERSE_CONTROL_MISMATCH')
@@ -31,6 +32,8 @@ export function fscControl({env,fetchControl,fetchImpl,clock,minimumCount}) {
       source:'FSC',source_product:'getStockPriceInfo_V3',market:'KOSPI',requested_date:date,trading_date:date,
       observed_at:new Date(observedAt).toISOString(),kospi_code_count:codes.size,
       source_total_count:proof.total,pages_read:proof.pages,
+      ...(receipt && {receipt:{...receipt,received_rows:proof.received_rows,
+        kospi_rows_with_close_shares_cap:proof.kospi_rows_with_close_shares_cap}}),
     }}
   }
   return (date,minimumReceipt) => {

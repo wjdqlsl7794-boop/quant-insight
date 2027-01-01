@@ -261,9 +261,9 @@ test('dated HEAD authenticates the service and use scope without touching the co
   assert.equal((await h.call('history','',auth,'HEAD')).status,405)
 })
 
-function diagnostic({change,env={},clock=()=>epoch}={}) {
+function diagnostic({change,env={},clock=()=>epoch,readComparisonMarket}={}) {
   let hits=0
-  const runner=benchmarkProvider({env:{BENCHMARK_SERVICE_TOKEN:token,DATA_GO_KR_KEY:'public-product-key',...env},clock,
+  const runner=benchmarkProvider({env:{BENCHMARK_SERVICE_TOKEN:token,DATA_GO_KR_KEY:'public-product-key',...env},clock,readComparisonMarket,
     readCachedMarket:()=>{throw Error('unexpected KRX cache read')}, fetchRows:()=>{throw Error('unexpected KRX request')},
     fetchImpl:async(raw,options)=>{
       const u=new URL(raw),page=Number(u.searchParams.get('pageNo')),day=u.searchParams.get('basDt')
@@ -290,7 +290,8 @@ test('FSC-only bearer diagnostic verifies all pages and returns dated aggregate 
   assert.deepEqual(a,b)
   assert.deepEqual(a.body,{schema_version:2,diagnostic_type:'FSC_KOSPI_POPULATION',validation_status:'COMPLETE_DATED_POPULATION',
     source:'FSC',source_product:'getStockPriceInfo_V3',market:'KOSPI',requested_date:date,trading_date:date,
-    observed_at:new Date(epoch).toISOString(),kospi_code_count:701,source_total_count:1002,pages_read:2})
+    observed_at:new Date(epoch).toISOString(),kospi_code_count:701,source_total_count:1002,pages_read:2,
+    receipt:{http_status:200,result_code:'00',result_message:null,received_rows:1002,kospi_rows_with_close_shares_cap:0}})
   assert.equal((await h.call()).status,200)
   assert.equal(h.hits(),2)
   assert.equal((await h.call(auth,'2026-02-29')).status,400)
@@ -312,4 +313,21 @@ test('FSC-only control rejects duplicate codes across markets/pages, unknown mar
     await h.call()
     assert.equal(h.hits(),previous)
   }
+})
+
+test('optional market code comparison is dated, reports both differences and duplicates, and exports only counts',async()=>{
+  const stocks=[{code:'000001',market:'KOSPI'},{code:'000001',market:'KOSPI'},{code:'123456',market:'KOSPI'}]
+  const source=asOf=>()=>({source:'KRX',asOf,stocks})
+  const yes=await diagnostic({readComparisonMarket:source(date)}).call()
+  assert.deepEqual(yes.body.market_code_comparison,{krx_market_count:2,krx_duplicates:1,krx_only:1,fsc_only:700})
+  assert.equal(JSON.stringify(yes.body).includes('123456'),false)
+  const old=await diagnostic({readComparisonMarket:source('2026-12-24')}).call()
+  assert.equal(old.body.market_code_comparison,undefined)
+})
+
+test('portal authentication errors stay distinct and reflected messages are withheld',async()=>{
+  const h=diagnostic({change:doc=>{doc.response.header={resultCode:'30',resultMsg:'private response contents'}}})
+  const result=await h.call()
+  assert.equal(result.body.reason,'UNIVERSE_CONTROL_SOURCE_AUTH')
+  assert.deepEqual(result.body.receipt,{http_status:200,result_code:'30',result_message:null})
 })

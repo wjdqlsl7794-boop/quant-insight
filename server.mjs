@@ -65,7 +65,7 @@ export async function app(options={}) {
     'ECOS_API_KEY','BOK_API_KEY','DART_API_KEY','OPEN_DART_API_KEY','OPENDART_API_KEY'].some(name=>pass.trim()===env[name]?.trim())
   const store = await marketStore({load, directory: env.DATA_DIR})
   const benchmark = benchmarkApi(() => store.peek())
-  const privateBenchmark = benchmarkProvider({env:benchmarkEnv, readCachedMarket:() => store.peek()})
+  const privateBenchmark = benchmarkProvider({env:benchmarkEnv, readCachedMarket:() => store.peek(), readComparisonMarket:() => store.peek().snapshot})
   const failures = new Map()
   let pulse,requests=[]
   async function riskNow(){
