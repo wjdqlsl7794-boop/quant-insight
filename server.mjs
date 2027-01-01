@@ -1,3 +1,4 @@
+import {serviceEnvironments} from './service-environment.mjs'
 import {etfFeed} from './etf-feed.mjs'
 import historyAPI from './api/history.js'
 import prices from './api/prices.js'
@@ -53,15 +54,18 @@ function session(password, secure) {
   const val = password ? expires + '.' + sign(password, expires) : ''
   return 'port_sid=' + val + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (password ? sessionAge : 0) + (secure ? '; Secure' : '')
 }
-export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed(),research=pipeline({env,feed:publicFeed}), insights=insightsStore({env}), styles=styleFeed({env,log:console.info}), history=styleHistory({env})}={}) {
+export async function app(options={}) {
+  const {general:env,benchmark:benchmarkEnv} = serviceEnvironments(options.env ?? process.env)
+  const {load = now => loadMarket({env,now}), publicFeed=openFeed(), research=pipeline({env,feed:publicFeed}),
+    insights=insightsStore({env}), styles=styleFeed({env,log:console.info}), history=styleHistory({env})} = options
   const pass = env.PORT_PASSWORD || ''
   const etfs=etfFeed({env})
   const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
-  const loginReady = pass.trim().length >= 16 && !['KRX_API_KEY','DATA_GO_KR_KEY','CUSTOMS_API_KEY','FRED_API_KEY',
+  const loginReady = pass.trim().length >= 16 && pass.trim() !== benchmarkEnv.BENCHMARK_FSC_CONTROL_KEY?.trim() && !['KRX_API_KEY','DATA_GO_KR_KEY','CUSTOMS_API_KEY','FRED_API_KEY',
     'ECOS_API_KEY','BOK_API_KEY','DART_API_KEY','OPEN_DART_API_KEY','OPENDART_API_KEY'].some(name=>pass.trim()===env[name]?.trim())
   const store = await marketStore({load, directory: env.DATA_DIR})
   const benchmark = benchmarkApi(() => store.peek())
-  const privateBenchmark = benchmarkProvider({env, readCachedMarket:() => store.peek()})
+  const privateBenchmark = benchmarkProvider({env:benchmarkEnv, readCachedMarket:() => store.peek()})
   const failures = new Map()
   let pulse,requests=[]
   async function riskNow(){
