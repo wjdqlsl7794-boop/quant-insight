@@ -23,7 +23,7 @@ export function validateMarket(m,day){
   const good=r=>validDay(r.date)&&r.date<=m.asOf&&Number.isInteger(r.n)&&r.n>=2000&&r.n<=10000&&
     [r.up,r.down,r.flat].every(v=>Number.isInteger(v)&&v>=0)&&r.up+r.down+r.flat===r.n&&
     Number.isFinite(r.breadth)&&Math.abs(r.breadth-r.up/r.n)<1e-6&&
-    [r.top2,r.top5,r.top10,r.ma20,r.ma60,r.ma200,r.high52,r.low52,r.priorCapCoverage,r.turnoverTop10,r.semiShare].every(ratio)&&
+    [r.top2,r.top5,r.top10,r.ma20,r.ma60,r.ma120??null,r.ma200,r.high52,r.low52,r.priorCapCoverage,r.turnoverTop10,r.semiShare].every(ratio)&&
     (r.top2==null||r.top5==null||r.top2<=r.top5)&&(r.top5==null||r.top10==null||r.top5<=r.top10)&&
     [r.ew,r.vw,r.median,r.exTop10,r.exTop2,r.exTop5].every(daily)
   const last=m.history.at(-1)

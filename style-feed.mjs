@@ -69,6 +69,10 @@ function quotes(rows, market, day, key, historical = false) {
     }
     if (etf) {
       item.nav = num(row.NAV)
+      // Optional new metadata must never drop an otherwise valid owner snapshot.
+      for (const [field, source] of [['volume','ACC_TRDVOL'],['aum','INVSTASST_NETASST_TOTAMT'],['indexClose','OBJ_STKPRC_IDX']]) {
+        try { item[field] = num(row[source]) } catch { item[field] = null }
+      }
       item.premium = ratio(close, item.nav)
       item.underlying = underlying
     } else if (market === 'KOSPI' && /^(코스피|KOSPI)(지수)?$/.test(normalized)) {
@@ -124,6 +128,10 @@ function combine(latest, history, fetchedAt, errors) {
         return ratio(quote.close, base?.close)
       })
       items.push({
+        ...(quote.kind === 'etf' ? {navReturns: fields(term => {
+          const base = history[term]?.ETF?.byCode.get(quote.code)
+          return quote.nav > 0 && base?.nav > 0 ? ratio(quote.nav, base.nav) : null
+        })} : {}),
         ...quote, benchmark: ref.name, dailyExcess: difference(quote.rate, ref.rate),
         returns, excess: fields(term => difference(returns[term], refReturns[term])),
       })

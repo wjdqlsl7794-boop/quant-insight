@@ -1,3 +1,4 @@
+import {etfFeed} from './etf-feed.mjs'
 import historyAPI from './api/history.js'
 import prices from './api/prices.js'
 import {pipeline} from './pipeline.mjs'
@@ -13,6 +14,8 @@ import {insightsStore} from './insights.mjs'
 import {openFeed} from './open-feed.mjs'
 
 const publicFiles = new Map([
+  ...['indices','etf'].flatMap(id=>[['/'+id+'.html',[id+'.html','text/html']],['/'+id+'.css',[id+'.css','text/css']]]),
+  ...['indices','etf','etf-v6','index-v6','screen-v6','financial-v6','analysis-v6','scenario-v6'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ...['replay-v5', 'definitions-v5', 'replay-engine-v5', 'sector-map', 'risk-snapshot', 'sectors', 'confirmation-v5', 'sector-data', 'screen-v5', 'risk-v5', 'fundamental-v5', 'sector-engine', 'financial-snapshot', 'sort-v5', 'desk-v5', 'route-v5'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ['/sectors.html',['sectors.html','text/html']],['/sectors.css',['sectors.css','text/css']],['/desk-v5.css',['desk-v5.css','text/css']],
   ...['stocks','backtest','methodology','calendar'].map(id=>['/'+id+'.html',[id+'.html','text/html']]),
@@ -50,6 +53,7 @@ function session(password, secure) {
 }
 export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed(),research=pipeline({env,feed:publicFeed}), insights=insightsStore({env}), styles=styleFeed({env,log:console.info}), history=styleHistory({env})}={}) {
   const pass = env.PORT_PASSWORD || ''
+  const etfs=etfFeed({env})
   const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
   const loginReady = pass.trim().length >= 16 && !['KRX_API_KEY','DATA_GO_KR_KEY','CUSTOMS_API_KEY','FRED_API_KEY',
     'ECOS_API_KEY','BOK_API_KEY','DART_API_KEY','OPEN_DART_API_KEY','OPENDART_API_KEY'].some(name=>pass.trim()===env[name]?.trim())
@@ -82,6 +86,10 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
         const data = await readFile(new URL('./public/' + file,import.meta.url))
         res.writeHead(200, {'Content-Type': mime+'; charset=utf-8'})
         return res.end(method === 'HEAD' ? undefined : data)
+      }
+      if(path==='/api/etf'){
+        if(method!=='GET')return json(405,{error:'METHOD'})
+        return json(200, await etfs.get())
       }
       if (path==='/api/history')return await historyAPI(req,res)
       if (path==='/api/prices')return await prices(req,res)
@@ -123,6 +131,7 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
       if (!feedReady) return json(503,{error:'SETUP'})
       if (path === '/api/refresh' && method === 'GET') {
         if (import.meta.main) void insights.warm()
+      if(env.RENDER && env.DATA_GO_KR_KEY?.trim())void etfs.get().catch(()=>console.warn('etf_failed','UPSTREAM'))
         const {error,snapshot} = await store.get()
         if (error || !snapshot) return json(503, {ok:false,error:error || 'UPDATE'})
         const {source,asOf,fetchedAt,stocks} = snapshot
@@ -189,6 +198,7 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
     // Style reads share the KST cache and never block market or macro responses.
     const warmResearch=()=>{
       void insights.warm()
+      if(env.RENDER && env.DATA_GO_KR_KEY?.trim())void etfs.get().catch(()=>console.warn('etf_failed','UPSTREAM'))
       if (env.RENDER && env.KRX_API_KEY?.trim()) {
         void styles.get().catch(()=>console.warn('style_failed','UPSTREAM'))
       }
