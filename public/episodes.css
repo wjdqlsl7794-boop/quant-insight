@@ -1,0 +1,42 @@
+#krHistory{display:grid;gap:18px;min-width:0;grid-template-columns:minmax(0,1fr);margin-top:18px}
+#krHistory .termCard,#krMore{padding:22px;color:var(--text);min-width:0}
+#krMore{margin:18px 0;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+#krMore[open]>summary{margin-bottom:20px}
+#krHistory summary,#krMore summary{font-size:14px;font-weight:650;cursor:pointer}
+#krHistory details{padding-top:16px}
+#krHistory h2,#krHistory h3{margin:0;font-size:18px;color:var(--ink)}
+#krHistory h3{font-size:15px;margin:16px 0 10px}
+.epHead,.epLegend,.epForm{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap}
+.epHead,.epForm label,.epLegend,.epNote,#krHistory small{font-size:12px;color:var(--muted);line-height:1.6}
+.epForm{justify-content:flex-start;margin:14px 0}
+#krHistory label{display:flex;gap:7px;align-items:center}
+#krHistory select,.epForm select{font:inherit;font-size:13px;color:var(--ink);background:var(--shade);border:1px solid var(--edge);padding:7px;border-radius:7px;max-width:100%}
+#krHistory .qpChoice{display:flex;flex-wrap:wrap;margin:12px 0}
+#krHistory .qpChoice button{font-size:13px;white-space:nowrap;padding:7px 12px}
+#krHistory .qpChoice button[aria-pressed=true]{color:var(--accent);background:var(--highlight)}
+.epStrip{display:flex;gap:2px;margin:18px 0 8px}
+#krHistory .epStrip>*{height:23px;flex:1;padding:0;min-width:0;border:none;border-radius:3px}
+.epStrip i{background:var(--line)}.epStrip button:hover{opacity:.65}
+.epLegend{justify-content:flex-start;margin:10px 0 13px}
+.epPhase{font-weight:730}
+.epScroll{overflow:auto;max-height:490px;border-radius:7px;margin:9px 0 16px;border:1px solid var(--line)}
+#krHistory .epScroll table{border:0;border-collapse:separate;border-spacing:0;table-layout:auto;width:100%;min-width:540px;font-size:13px;font-variant-numeric:tabular-nums}
+#krHistory .epScroll :is(th,td){border:0;border-bottom:1px solid var(--line);text-align:right;padding:8px 12px;white-space:nowrap;width:auto;line-height:1.45}
+#krHistory .epScroll th{position:sticky;top:0;background:var(--shade);color:var(--muted);z-index:3;font-weight:600;font-size:12px}
+#krHistory .epScroll td{background:var(--card);color:var(--ink)}
+#krHistory .epScroll tr:hover td{background:var(--hover)}
+#krHistory .epScroll :is(th,td):first-child{position:sticky;left:0;text-align:left;z-index:1}
+#krHistory .epScroll th:first-child{z-index:4}
+#krHistory button[data-period]{font-size:inherit;font-weight:620;height:auto;color:var(--accent);border:0;text-align:inherit}
+#krHistory .epScroll button[data-period]{padding:4px 0;background:transparent}
+#krHistory .epGrid button[data-period]{background:color-mix(in srgb,currentColor 11%,transparent);width:100%;border-radius:5px;min-width:45px}
+#krHistory .epGrid .epScroll :is(th,td){text-align:center;padding:6px}
+#krHistory .epGrid .epActive{outline:1px solid currentColor}
+#krHistory .epTile,#krHistory .epCell{display:inline-block;padding:4px 9px;min-width:80px;border-radius:5px}
+#krHistory .epTile{background:color-mix(in srgb,currentColor 9%,transparent)}
+.epSignals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:10px}
+.epSignals>div{padding:13px;background:var(--shade);color:var(--muted);font-size:12px;border-radius:7px}
+.epSignals strong{display:block;margin-top:6px;color:var(--ink);font-size:16px}
+#epPlot{min-width:0;margin:18px 0}
+#krHistory .epNote{margin:9px 0 0}.epNote a{color:var(--accent)}
+@media(max-width:780px){#krHistory .termCard,#krMore{padding:14px}.epSignals{grid-template-columns:repeat(2,minmax(0,1fr))}#krHistory .qpChoice button{padding:7px}.epForm{gap:8px}.epStrip{gap:1px}.epSignals strong{font-size:13px}#krHistory .epScroll :is(th,td){padding:6px 8px}}

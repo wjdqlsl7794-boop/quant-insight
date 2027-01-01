@@ -179,3 +179,19 @@ body footer{margin-top:24px}
 @media(min-width:740px){#lab .labSources{float:left;margin-right:10px}#lab .readout{clear:both}}
 body header .brand{font-family:system-ui,sans-serif;font-weight:700}
 @media(min-width:1041px){.overviewGrid>.termCard:has(.stage){display:flex;flex-direction:column}.overviewGrid .stage{flex:1;display:grid;align-content:space-evenly}}
+
+/* Preserve the full research order and a persistent menu search at narrow widths. */
+body header .top nav{gap:clamp(13px,1.45vw,25px);overflow-x:auto;min-width:0;justify-content:flex-start}
+body header .top nav a{white-space:nowrap;flex:none}
+body header .top .brand,body header .top .topright{flex:none}
+body header .top nav a:is([href="/stocks.html"],[href="/methodology.html"]){border-left:1px solid var(--edge);padding-left:clamp(14px,1.4vw,22px);background-clip:padding-box}
+body header .top nav a[aria-current]:after{bottom:0}
+.v3links{display:flex;flex-wrap:wrap;gap:8px 22px;margin:0 0 17px;font-size:13px}
+.v3links a{color:var(--accent);border-bottom:1px solid var(--edge);padding:0 0 4px}
+body .v3links a:hover{color:var(--ink)}
+body main.wrap section[id],body main.wrap div[id=krAnalysis],body main.wrap details[id]{scroll-margin-top:115px}
+@media(max-width:1240px){
+ body header .top{display:flex;flex-wrap:wrap;height:auto;gap:0;padding-top:11px;justify-content:space-between}
+ body header .top nav{order:3;width:100%;height:45px;flex:1 0 100%;gap:clamp(15px,2vw,24px)}
+}
+@media(max-width:700px){body header .top nav{gap:19px}body .cover .titleBlock{flex-wrap:wrap;row-gap:4px}body .cover .heading{flex-wrap:wrap}.v3links{gap:8px 14px}}

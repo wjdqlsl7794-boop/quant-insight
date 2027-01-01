@@ -17,6 +17,8 @@
 <link rel="stylesheet" href="/macro-desk.css">
 <link rel="stylesheet" href="/terminal.css">
 <script type="module" src="/terminal.js"></script>
+<link rel="stylesheet" href="/kalman.css">
+<link rel="stylesheet" href="/episodes.css">
 </head>
 <body class="desk-regime">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -36,8 +38,12 @@
     <a href="/regime.html" aria-current="page">국면</a>
     <a href="/styles.html">스타일</a>
     <a href="/factors.html">팩터</a>
+    <a href="/stocks.html">종목</a>
+    <a href="/backtest.html">백테스트</a>
     <a href="/lab.html">전략 연구실</a>
     <a href="/#portfolio">포트폴리오</a>
+    <a href="/methodology.html">방법론</a>
+    <a href="/calendar.html">업데이트 일정</a>
     <a href="/data.html" id="dataLink">데이터</a>
   </nav>
   <div class="topright">
@@ -51,15 +57,18 @@
     <div class="edition" lang="en">Regime Strategy</div>
     <div class="heading">
     <div class="titleBlock"><div><h1>경기국면</h1></div>
-    <span class="badge">한국 · 미국</span></div>
+    <span class="badge">한국 중심 · 미국 보조</span></div>
     <button id="qpRefresh">새로고침</button>
   </div>
   </div>
 </div>
 <main class="wrap">
-  <div id="qpModels"></div>
-  <div id="qpGraphs"></div>
-  <a class="labJump" href="/lab.html">국면별 수익률과 과거 유사 구간 비교 <b>전략 연구실 →</b></a>
+  <div class="v3links"><a href="#krAnalysis">원지수와 칼만</a><a href="#history">국면 연표</a><a href="#performance">동월 성과</a><a href="#periods">구간별 분석</a><a href="#krMore">미국 · 세부 입력</a></div>
+  <div id="krAnalysis"></div>
+  <div id="krHistory"></div>
+  <div id="longHistory"></div>
+  <details id="krMore"><summary>기존 원지수 상세 · 미국 보조 지표</summary><div id="qpModels"></div><div id="qpGraphs"></div></details>
+  <a class="labJump" href="/lab.html">조건별 과거 수익률과 팩터 페어 <b>전략 연구실 →</b></a>
   <div id="qpPulse"></div>
   <details id="qpLegacy"><summary>기존 미국 Model B · 브라우저 보관 자료와 복구</summary><button id="importToggle" aria-controls="source" aria-expanded="true">원자료 관리</button>
   <section id="source" class="panel">

@@ -1,13 +1,14 @@
+import {attachLongHistory} from './long-history.js'
+import {renderKalman} from './kalman-view.js'
+import {renderHistory} from './episodes.js'
 // Only public models enter this dashboard. Existing user-owned monthly
 // factor data, if present, are joined locally and never sent to a server.
 import {node,group,head,grid,cell,link,nameCell,factor} from './research.js'
 import {phases,styleRows,monthlyStyles,conditionalSharpe} from './style-math.js'
-import {readWeights,byRegime} from './quant-stats.js'
-import {FACTORS} from './factor-stats.js'
 import {koreaModel,KR_MODEL_ID,episodes,compareRegimes,conditionalReturns} from './kr-model.js'
 import {validateIndexMonths} from './index-strategies.js'
 
-const definitions={kr:[KR_MODEL_ID,'한국','한국 월간 국면'],us:['US_PUBLIC_KALMAN_V1','미국','미국 칼만 국면']}
+const definitions={kr:[KR_MODEL_ID,'한국','한국 월간 국면'],us:['US_PUBLIC_KALMAN_V1','미국 · 보조','미국 칼만 국면']}
 const finite=Number.isFinite
 const numeric=(x,n=3)=>finite(x)?(x>0?'+':'')+x.toFixed(n):'판정 전'
 const stamp=x=>x&&finite(Date.parse(x))?new Date(Date.parse(x)+32400000).toISOString().slice(0,16).replace('T',' ')+' KST':'확인 불가'
@@ -329,86 +330,6 @@ function renderModel(box,key,model,controls){
     node('p',sources,'mdSource'))
 }
 
-function heatmap(root,data){
-  const official=koreaModel(data.macro)
-  const kr=values(official?.series).filter(x=>phases[x.regime])
-  if(!kr.length)return
-  const box=panel()
-  root.append(box)
-  let stat='mean',w='vw',monthly=null
-  const indices=data.market?.indexMonths
-  const last=official.series.at(-1).regime
-  const modes=[['mean','월평균'],['excess','초과'],['hit','적중률'],['sd','변동성'],['se','표준오차'],['n','표본 수']]
-  const styleList=()=>styleRows(data.market?.styles,w).map(s=>({...s,monthly:monthlyStyles(s.rows)})).filter(s=>s.monthly.length)
-  function draw(){
-    const hasIndices=validateIndexMonths(indices)
-    const styles=styleList()
-    if(monthly&&!monthly[w]?.length&&monthly[w==='vw'?'ew':'vw']?.length&&!styles.length)w=w==='vw'?'ew':'vw'
-    const hasFactor=!!monthly?.[w]?.length
-    const nav=modes.filter(([k])=>k!=='excess'||hasIndices)
-    if(hasFactor)nav.push(['sharpe','샤프'])
-    if(!nav.some(([k])=>k===stat))stat='mean'
-    const toggle=group([['vw','시가총액가중'],['ew','동일가중']],w,v=>{w=v;draw()},'국면별 가중 방식')
-    const controls=group(nav,stat,v=>{stat=v;draw()},'국면별 통계')
-    box.replaceChildren(head('한국 국면별 다음 달 성과',controls))
-    const excess=stat==='excess',sharp=stat==='sharpe'
-    const metric=r=>stat==='se'?finite(r.sd)?r.sd/Math.sqrt(r.n):null:sharp?conditionalSharpe(r):r[excess?'mean':stat]
-    function render(title,items){
-      const peers=items.filter(x=>phaseKeys.some(p=>x.stats[p].n))
-      const cols=phaseKeys.filter(p=>peers.some(x=>x.stats[p].n))
-      if(!cols.length)return
-      const score=s=>metric(s.stats[last]??{})??-Infinity
-      const sorted=peers.sort((a,b)=>score(b)-score(a))
-      const rows=sorted.map(({label,detail,stats})=>[nameCell(label,detail),...cols.map(p=>{
-        const r=stats[p],v=metric(r)
-        if(!r.n)return node('td','무표본','fine')
-        if(!finite(v))return node('td',r.n===1?'단일 표본':'분산 0','fine')
-        const td=stat==='n'?node('td',r.n+'개월'):sharp?node('td',numeric(v,2))
-          :['sd','se'].includes(stat)?node('td',(v*100).toFixed(2)+'%')
-          :cell(v,excess?'%p':'%',stat==='hit'?1:10,stat==='hit'?0.5:0)
-        if(stat!=='n')td.append(node('small',r.n+'개월'+(r.n<12?' *':'')))
-        return td
-      })])
-      box.append(grid(title,[title,...cols.map(p=>phases[p]+(p===last?' · 현재':''))],rows,cols.includes(last)?cols.indexOf(last)+1:-1))
-    }
-    if(hasIndices&&!sharp){
-      const defs={kospi:'코스피',kosdaq:'코스닥',momentum:'모멘텀',lowVol:'저변동성'}
-      const keys=Object.keys(defs).filter(k=>!(excess&&k==='kospi'))
-      const stats=conditionalReturns(kr,indices,keys,excess)
-      render('지수 전략',keys.map(k=>({label:defs[k],detail:k==='momentum'?'직전 6개월 강세 지수':k==='lowVol'?'직전 12개월 저변동 지수':'시장 지수',stats:stats[k]})))
-      box.append(note('코스피·코스닥 중 직전 성과나 변동성으로 선택한 지수의 가격수익률입니다. 각 전략은 공통 월로 비교합니다.'+(excess?' 초과수익률은 코스피 대비입니다.':'')))
-    }
-    if(styles.length||(!excess&&monthly?.vw?.length&&monthly?.ew?.length))box.append(toggle)
-    if(styles.length&&!sharp){
-      const base=new Map((hasIndices?indices:[]).map(r=>[r.month,r.kospi]))
-      const common=new Map()
-      for(const s of styles)for(const r of s.monthly){
-        const m=r.date.slice(0,7)
-        if(!common.has(m))common.set(m,{month:m,kospi:base.get(m)})
-        common.get(m)[s.id]=r.r
-      }
-      const stats=conditionalReturns(kr,[...common.values()],styles.map(s=>s.id),excess)
-      render('종목 스타일',styles.map(s=>({label:s.label,detail:'자체 가격수익률',stats:stats[s.id]})))
-    }
-    if(hasFactor&&!excess){
-      try{
-        const result=byRegime(monthly[w],kr,1)
-        render('KoreaFactors',(w==='vw'?FACTORS:FACTORS.slice(1)).map(code=>({label:factor[code],detail:'기기 보존본',stats:Object.fromEntries(phaseKeys.map(k=>[k,result[k][code]]))})))
-      }catch{box.append(note('이 기기의 월별 팩터 자료를 검증하지 못했습니다.'))}
-    }
-    if(!styles.length&&!sharp)box.append(note('종목별 스타일은 완결된 월간 이력이 쌓인 뒤 추가합니다.'))
-    if(!hasIndices&&!styles.length&&!hasFactor)return box.replaceChildren(head('국면별 분석'),note('국면 판정과 겹치는 완결 월 자료를 확인하고 있습니다.'))
-    const detail={sharpe:'시장 초과 및 롱숏의 월평균을 월 표준편차로 나누고 √12를 곱합니다. 무위험금리를 중복 차감하지 않습니다.',sd:'월 수익률의 표본표준편차입니다.',hit:'월 수익률이 양수인 비율입니다.',se:'월 표준편차를 표본 수의 제곱근으로 나눈 값입니다. 자기상관은 조정하지 않습니다.'}[stat]
-    box.append(note((detail?detail+' ':'')+'국면 관측월 다음 달의 성과를 최신 개정치로 분석했습니다. *는 12개월 미만입니다. 실제 발표 시점의 매매 신호로 해석할 수 없습니다.'))
-    const comparison=compareRegimes(kr,data.macro?.kr?.series??[])
-    if(comparison){
-      const c=comparison
-      box.append(note('관세청 수출액 연구 모형 대조 · '+c.n+'개월 · 국면 일치율 '+(c.agreement*100).toFixed(1)+'%'+(finite(c.correlation)?' · 상관계수 '+c.correlation.toFixed(3):'')+' · 전환월 불일치 '+c.transitions+' / '+c.adjacent+'개'))
-    }
-  }
-  draw()
-  readWeights().then(rows=>{monthly=rows}).catch(()=>{}).finally(()=>{if(root.contains(box))draw()})
-}
 export function macroDesk(root,data){
   if(!root)return
   const models={kr:koreaModel(data?.macro),us:data?.macro?.us}
@@ -433,5 +354,12 @@ export function macroDesk(root,data){
     renderModel(display,active,models[active],controls)
   }
   draw()
-  heatmap(root,data)
+  if(models.kr?.series.length){
+    renderKalman(document.querySelector('#krAnalysis'),models.kr.series,data.market.indexMonths,models.kr.revisions)
+    renderHistory(document.querySelector('#krHistory'),data,models.kr.series)
+    attachLongHistory(document.querySelector('#longHistory'))
+    const details=document.querySelector('#krMore')
+    document.querySelector('a[href="#krMore"]').onclick=()=>{details.open=true}
+    if(location.hash==='#krMore')details.open=true
+  }
 }

@@ -1,0 +1,76 @@
+/* Scoped to the Korean public-model comparison, including the SVG reset. */
+.kfDesk{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);margin:15px 0;min-width:0}
+.kfColumns{display:grid;grid-template-columns:minmax(0,1.72fr) minmax(345px,1fr);gap:14px}
+.kfDesk .termCard{min-width:0}
+.kfDesk .termHead{gap:8px}
+.kfDesk .termHead h2{margin:0;font-size:16px}
+.kfDesk .kfTools,.kfKeys,.kfReadout,.kfRead>div,.kfPast>div{display:flex;align-items:center;flex-wrap:wrap;gap:7px 11px}
+.kfDesk .kfTools{gap:7px}
+.kfDesk .kfSave,.kfDesk .kfPast button{height:28px;background:none;border-radius:6px;font-size:11.5px;color:var(--muted);padding:0 8px}
+.kfDesk :is(.kfSave,.kfPast button):hover{color:var(--accent);border-color:var(--accent)}
+.kfDesk .qpChoice button{height:25px;font-size:12px;padding:0 10px}
+.kfDesk .kfRead{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding-top:13px}
+.kfDesk .kfRead>div{font-size:12px;color:var(--muted);gap:4px 8px}
+.kfRead>div:first-child{padding-right:10px}
+.kfRead>div+div{border-left:1px solid var(--line);padding-left:18px}
+.kfRead>div>span{width:100%;font-weight:600}
+.kfRead>div>span:before,.kfKeys>span:before{display:inline-block;content:'';width:8px;height:8px;border-radius:3px;margin-right:6px;background-color:var(--kfInk)}
+.kfRead>div>span:before{width:14px;height:3px;vertical-align:middle}
+.kfRead>div>strong{font-size:clamp(20px,1.7vw,25px);line-height:1.24;color:var(--ink);letter-spacing:-.045em}
+.kfRead>div>small,.kfDesk .kfNote,.kfDesk .kfPast,.kfDesk .kfReadout,.kfDesk .kfKeys,.kfKeys>small{font-size:12px;line-height:1.65;color:var(--muted)}
+.kfRead>div>small{display:block;width:100%}
+.kfDesk .kfHistory,.kfDesk .kfPlane{min-width:0;margin-top:10px}
+.kfDesk .kfPlane{display:flex;align-items:center;justify-content:center;min-height:180px;flex:1;margin-top:19px}
+.kfDesk .kfColumns>.termCard:last-child{display:flex;flex-direction:column}
+.kfDesk svg[data-kfplot]:not([hidden],#mesh,#entryWave){width:100%;height:auto;display:block;stroke:none;fill:none;font:12px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;stroke-width:1;letter-spacing:0}
+.kfDesk svg[data-kfplot=plane]:not([hidden],#mesh,#entryWave){max-width:455px}
+.kfDesk svg[data-kfplot=history]:not([hidden],#mesh,#entryWave){cursor:crosshair;touch-action:pan-y}
+.kfReadout b,.kfPast b{color:var(--ink)}
+.kfDesk .kfKeys{margin-top:8px}
+.kfKeys>small{margin-left:auto}
+.kfDesk .kfPast,.kfReadout{border-top:1px solid var(--rule);padding-top:11px}
+.kfDesk .kfPast{margin-top:10px}
+.kfPast>div{gap:7px}
+.kfPast>div+div{margin-top:9px}
+.kfPast>div>span:first-child,.kfPast>div>b:first-child{margin-right:auto}
+.kfContrib{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 28px;margin-top:14px}
+.kfContrib>div{display:grid;grid-template-columns:auto 1fr;gap:5px;align-items:baseline;font-size:13px;color:var(--text)}
+.kfContrib>div>small{text-align:right;color:var(--muted);font-size:12px}
+.kfContrib>div>span,.kfContrib>div>div{grid-column:1/-1}
+.kfContrib>div>b{font-size:17px;color:var(--ink);font-weight:650}
+.kfContrib>div>div{position:relative;background:var(--shade);border-radius:3px;height:9px}
+.kfContrib>div>div:before{content:'';height:15px;position:absolute;width:1px;background:var(--quiet);left:50%;top:-3px}
+.kfContrib>div>div i{position:absolute;border-radius:2px;top:0;bottom:0}
+.kfDesk .kfChecks summary{cursor:pointer;line-height:1.7;font-size:14px;font-weight:620;color:var(--ink);list-style:revert}
+.kfDesk .kfChecks summary span{font-size:13px;color:var(--muted);font-weight:500}
+.kfChecks h3{font-size:14px;font-weight:650;margin:21px 0 8px}
+.kfChecks details{margin:7px 0;background:var(--shade);padding:9px 12px;border-radius:7px}
+.kfDesk .kfChecks details summary{font-size:13px}
+.kfDesk .kfChecks .scroll{margin:9px 0;max-height:340px;background:var(--card);overflow:auto}
+.kfDesk .kfChecks .scroll table{width:100%;white-space:nowrap;table-layout:auto}
+.kfDesk .kfChecks .scroll table :is(th,td){text-align:right;width:auto;white-space:nowrap;min-width:0;font-size:13px}
+.kfDesk .kfChecks .scroll table tr>*:first-child{text-align:left}
+.kfDesk .kfChecks .scroll table th{position:sticky;top:0;background:var(--shade);z-index:2}
+.kfDesk .kfNote{margin:7px 0 0}
+@media(max-width:1040px){
+  .kfColumns{grid-template-columns:minmax(0,1fr)}
+  .kfDesk .kfPlane{margin-top:14px}
+  .kfDesk .kfPast{display:flex;gap:13px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .kfDesk .kfPast>div+div{margin:0}
+  .kfContrib{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:580px){
+  .kfDesk,.kfColumns{gap:11px}
+  .kfDesk .termHead{align-items:baseline}
+  .kfDesk .termHead h2{font-size:15px}
+  .kfRead>div+div{padding-left:12px}
+  .kfRead>div>strong{width:100%}
+  .kfKeys>small{margin-left:0;width:100%}
+  .kfContrib{gap:15px}
+  .kfContrib>div{font-size:12px}
+  .kfContrib>div>b{font-size:15px}
+  .kfContrib>div>small{font-size:11px}
+  .kfChecks summary span{display:block}
+  .kfDesk .kfReadout{gap:4px 9px}
+  .kfDesk .kfReadout span:first-of-type{flex:1 0 60%}
+}

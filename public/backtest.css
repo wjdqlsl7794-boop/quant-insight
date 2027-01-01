@@ -1,0 +1,72 @@
+#backtest .btTabs{display:flex;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+#backtest .qpChoice{display:flex;flex-wrap:wrap;gap:4px;padding:4px}
+#backtest .qpChoice button{border:0;height:30px;padding:0 13px;font-size:13px}
+#backtest .termCard{margin:0 0 16px}
+#backtest .btFields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(134px,1fr));align-items:end}
+#backtest .btFields .btHint{grid-column:span 3;border-left:2px solid var(--edge);align-self:center;padding:4px 14px;font-size:13px;color:var(--muted);line-height:1.8}
+#backtest .btFields .btCodes{grid-column:span 3}
+#backtest a{color:var(--accent)}
+#backtest .btFields label,#backtest .btRelease label{display:grid;gap:6px;color:var(--muted);font-size:12px;min-width:0}
+#backtest .btFields :is(input,select),#backtest .btRelease input{background:var(--shade);border:1px solid var(--edge);border-radius:7px;font-size:13px;width:100%;min-width:0;color:var(--ink);height:36px;padding:0 8px}
+#backtest .btFields .btCheck{display:flex;align-items:center;justify-content:flex-start;height:36px;gap:6px}
+#backtest .btFields input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
+#backtest .btRelease{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;color:var(--accent);margin:14px 0;font-size:12px}
+#backtest .btRelease input{padding:6px 10px}
+#backtest .btMain,#backtest .btMix{margin:13px 0}
+#backtest .btMain{grid-template-columns:repeat(4,minmax(116px,1fr)) minmax(136px,1.25fr) minmax(130px,1fr)}
+#btRun{border:0;background:var(--button);color:var(--onbutton);height:36px}
+#backtest .btWarn,#btMsg:not(:empty){margin-top:10px;background:color-mix(in srgb,var(--phase-slowdown) 8%,transparent);color:var(--gold);font-size:13px;line-height:1.65;padding:9px 13px;border-radius:7px}
+#backtest details{border-top:1px solid var(--rule);margin:8px 0 0;padding:11px 0 0}
+#backtest details summary{font-size:13px;font-weight:600;color:var(--text)}
+#backtest .labCaption{margin-top:10px;line-height:1.75}
+#backtest .termHead .labCaption{margin-top:0}
+#backtest .btLegend,#backtest .btStatus{display:flex;justify-content:space-between;align-items:center;gap:8px 20px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+#backtest .btStatus span:first-child{color:var(--text);font-weight:550}
+#backtest .btLegend{justify-content:flex-start;font-size:13px}
+#backtest .btLegend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+#backtest .btLegend b{font-weight:620;color:var(--ink)}
+#btSvg,#btExport{height:30px;font-size:12px;color:var(--accent);padding:0 12px}
+#btSvg{margin-left:auto}
+#backtest .btKpis,#backtest .btAux{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:13px 0 16px}
+#backtest .btKpis>div{border:1px solid var(--line);background:var(--card);padding:15px 20px;border-radius:11px}
+#backtest :is(.btKpis,.btAux) span{font-size:12px;color:var(--muted)}
+#backtest :is(.btKpis,.btAux) strong{display:block;font-size:clamp(17px,1.85vw,26px);font-weight:650;line-height:1.5;margin-top:3px;letter-spacing:-.04em}
+#backtest .btAux{grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin-bottom:0;border-top:1px solid var(--rule);padding-top:15px}
+#backtest .btAux strong{font-size:16px}
+#backtest .btKpis b{font-weight:inherit}
+#backtest .qpUp{color:var(--up)}
+#backtest .qpDown{color:var(--down)}
+#backtest .plotArea{margin:0 auto;max-width:1070px}
+#backtest .reportGrid{border:1px solid var(--rule);border-radius:8px;max-height:410px}
+#backtest .scroll table{border-collapse:separate;border-spacing:0}
+#backtest .scroll table tr>:first-child{position:sticky;left:0;z-index:1;background:var(--card);text-align:left}
+#backtest .scroll table thead tr th{position:sticky;top:0;z-index:2;background:var(--shade)}
+#backtest .scroll table thead tr th:first-child{z-index:3}
+#backtest .scroll table b{font-weight:600}
+#backtest .btOutside{font-size:11px;color:var(--muted);text-align:center;background:var(--shade)}
+#backtest .btImpact{display:grid;grid-template-columns:minmax(100px,20%) minmax(0,1fr) auto 10px;gap:0;margin:8px 0;align-items:center;font-size:13px}
+#backtest .btImpact>div{position:relative;height:12px;margin:0 16px;background:linear-gradient(90deg,transparent 49.8%,var(--quiet) 49.9%,var(--quiet) 50.1%,transparent 50.2%)}
+#backtest .btImpact i{position:absolute;height:100%;border-radius:2px}
+#backtest .btImpact b{text-align:right;width:75px;font-weight:560}
+@media(max-width:1000px){
+  #backtest .btMain{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #backtest .btKpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #backtest .btAux{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:720px){
+  #backtest .btFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #backtest .btFields .btHint,#backtest .btFields .btCodes{grid-column:1/-1}
+  #backtest .btFields .btHint{font-size:12px}
+  #backtest .btKpis>div{padding:10px 12px}
+  #backtest .btAux{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #backtest .qpChoice{gap:2px}
+  #backtest .qpChoice button{font-size:12px;padding:0 9px}
+  #backtest .termCard{padding:14px}
+  #backtest .btLegend{gap:6px 12px;font-size:12px}
+  #backtest .btImpact{font-size:12px}
+  #backtest .btTabs .qpChoice{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:350px){
+  #backtest .btFields,#backtest .btKpis{grid-template-columns:minmax(0,1fr)}
+  #backtest .btTabs .qpChoice{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

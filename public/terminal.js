@@ -25,7 +25,7 @@ if(nav){
   dialog.innerHTML='<div><input type="search" autocomplete="off" aria-label="화면 찾기" placeholder="메뉴 검색"><button aria-label="닫기">Esc</button></div><section></section>'
   document.body.append(dialog)
   const input=dialog.querySelector('input'),list=dialog.querySelector('section')
-  const extra=[['관심 종목','/#watch'],['종목 탐색','/#explorer'],['국면별 성과','/lab.html#matrix'],['조건부 수익률','/lab.html#conditions']]
+  const extra=[['관심 종목','/#watch'],['종목 탐색','/#explorer'],['국면별 성과','/regime.html#performance'],['구간별 성과','/regime.html#periods'],['조건부 수익률','/lab.html#conditions']]
   const links=[...[...nav.querySelectorAll('a')].map(a=>[a.textContent,a.href]),...extra]
   const draw=()=>{
     const found=links.filter(([label])=>label.replaceAll(' ','').includes(input.value.trim().replaceAll(' ','')))

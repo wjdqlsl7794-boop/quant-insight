@@ -1,0 +1,129 @@
+/* Price baskets use the shared terminal colours. Only side identity, not
+   the sign of a return, is encoded by the teal/purple legend. */
+#stocks,#stockDetail{font-variant-numeric:tabular-nums}
+#stocks .stFilters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto auto;gap:12px 16px;align-items:end;padding:17px 21px}
+#stocks .stFilters :is(label,div:not(.qpChoice)){min-width:0;display:grid;gap:7px}
+#stocks .stFilters span,#stocks .termHead small,#stocks .stLegend,#stocks .stMeta,#stocks .stBand>span,.stNote{font-size:12px;line-height:1.65;color:var(--muted)}
+#stocks .stFilters span{font-weight:550}
+#stocks .stFilters select{width:100%;min-width:0;height:35px;border:1px solid var(--edge);border-radius:7px;padding-inline:9px;color:var(--ink);background:var(--shade);font-size:13px}
+#stocks .qpChoice{display:flex;gap:3px;padding:3px}
+#stocks .qpChoice button{height:29px;padding-inline:11px;border:none}
+#stocks .stMeta,#stocks .stBand,#stocks .stLegend{display:flex;align-items:center;justify-content:space-between;gap:6px 15px;flex-wrap:wrap}
+#stocks .stMeta{margin:10px 2px 18px}
+#stocks .stBand h2{font-size:19px;font-weight:700;color:var(--ink);letter-spacing:-.03em}
+#stocks .stBand h2 span{color:var(--muted);font-size:14px;font-weight:540;margin-left:5px}
+#stocks .dailyStrip{margin:12px 0 16px}
+#stocks .dailyStrip>div{min-width:0;grid-template-columns:minmax(0,1fr)}
+#stocks .dailyStrip strong{line-height:1.25}
+#stocks .dailyStrip strong>span{font-size:inherit;font-weight:inherit;color:inherit}
+#stocks .dailyStrip strong>span.qpUp,#stocks .qpUp{color:var(--up)}
+#stocks .dailyStrip strong>span.qpDown,#stocks .qpDown{color:var(--down)}
+#stocks .dailyStrip small{line-height:1.5}
+#stocks .dailyStrip small span{font-size:inherit}
+#stocks [data-quote]:is(button){max-width:100%;text-overflow:ellipsis;overflow:hidden;display:block;white-space:nowrap;font:inherit;color:var(--ink);background:none;border:0;padding:0;height:auto;border-radius:2px}
+#stocks [data-quote]:is(button):hover{color:var(--accent)}
+#stocks .dailyStrip button[data-quote]{font-size:.85em}
+#stocks a,#stockDetail a{color:var(--accent);font-weight:590}
+#stocks .stTables,#stocks .stCharts,#stocks .stStack{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#stocks .stStack{grid-template-columns:minmax(0,1fr)}
+#stocks .stSingle{grid-template-columns:minmax(0,1fr)}
+#stocks .stList{padding:17px 15px 12px}
+#stocks .termHead{margin-bottom:12px}
+#stocks .stDot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--leg);margin:0 7px 2px 0}
+#stocks .stList h2{color:var(--leg);letter-spacing:0}
+#stocks .stList h2 em{font-size:14px;font-style:normal;color:var(--ink);margin-left:4px;letter-spacing:-.02em}
+#stocks .reportGrid{position:relative;border-radius:7px;border:1px solid var(--line);max-height:620px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+#stocks .reportGrid table{border-spacing:0;border-collapse:separate;min-width:598px;table-layout:auto;width:100%}
+#stocks .reportGrid table tr>*{font-weight:540;letter-spacing:-.02em;text-align:right;padding:8px 6px;font-size:12px;line-height:1.45;white-space:nowrap;width:auto;min-width:0;border-color:var(--rule)}
+#stocks .reportGrid table tr>*:first-child{position:static;padding-inline:7px 0;text-align:center;color:var(--muted);font-size:11.5px;box-shadow:none}
+#stocks .reportGrid table tr>*:last-child{padding-right:10px}
+#stocks .reportGrid table tr>*:nth-child(2){text-align:left;position:sticky;left:0;z-index:1;background:var(--card);font-weight:650;padding-inline:7px}
+#stocks .reportGrid table tr>*:nth-child(2) button{max-width:125px}
+#stocks .reportGrid table tr>th,#stocks .reportGrid table tr>th:first-child,#stocks .reportGrid table tr>th:nth-child(2){position:sticky;top:0;z-index:2;background:var(--shade);font-size:11.7px;border-top:none;height:37px}
+#stocks .reportGrid table tr>th:first-child{left:auto}
+#stocks .reportGrid table tr>th:nth-child(2){z-index:3}
+#stocks .reportGrid th button{box-shadow:none;border:0;background:transparent;color:inherit;gap:0;padding:0;font-size:inherit;height:auto}
+#stocks .reportGrid table th[aria-sort] button,#stocks .reportGrid th button:hover{color:var(--accent)}
+#stocks .reportGrid table td small{font-size:10px;letter-spacing:0}
+#stocks .reportGrid tbody tr{cursor:pointer}
+#stocks .reportGrid tbody tr:hover td{background:var(--hover)}
+#stocks .reportGrid .stBar{display:block;position:relative;padding-block:5px;text-align:right;font-weight:640}
+#stocks .reportGrid .stBar:after{content:"";position:absolute;bottom:1px;right:0;width:var(--portion);height:2px;border-radius:2px;background:currentColor;opacity:.65}
+#stocks .stNote,#stockDetail .stNote{margin:9px 0 0}
+#stocks .stSave{height:29px;border-radius:6px;opacity:.9;font-size:11px;color:var(--muted);padding-inline:9px}
+#stocks svg.stFigure:not([hidden],#mesh,#entryWave){display:block;stroke:none;fill:none;width:100%;max-height:272px;height:auto;font-size:12px;line-height:1.25;font-family:inherit}
+#stocks svg.stFigure circle{cursor:pointer}
+#stocks svg.stFigure circle:hover{opacity:1;stroke:var(--ink)}
+#stocks .stBars{display:grid;gap:9px;margin:17px 0 0}
+#stocks .stBars>div{display:grid;grid-template-columns:minmax(90px,27%) minmax(54px,1fr) 68px;align-items:center;gap:5px;line-height:22px;font-size:12px}
+#stocks .stBars>div>span:first-child{display:flex;gap:8px;min-width:0;align-items:center}
+#stocks .stBars>div>span:last-child{text-align:right;font-weight:620}
+#stocks .stBars>div>div{position:relative;height:20px}
+#stocks .stBars>div>div:before{content:"";position:absolute;left:50%;inset-block:-4px;width:1px;background:var(--edge)}
+#stocks .stBars i{position:absolute;top:15%;bottom:15%;background:currentColor;border-radius:2px}
+#stocks .stLegend{justify-content:start}
+#stocks .stLegend small{margin-left:auto;font-size:11px}
+#stocks .stHeat{max-height:920px}
+#stocks .stHeat table{min-width:460px}
+#stocks .stHeat table tr>th,#stocks .stHeat table tr>td{height:37px;padding:9px 10px;text-align:center;border-right:1px solid var(--card)}
+#stocks .stHeat table tr>*:first-child{padding-inline:5px}
+#stocks .stMethods{margin-top:16px;font-size:13px}
+#stocks .stMethods summary{cursor:pointer;color:var(--text);font-weight:640}
+#stocks .stEmpty{padding:44px 16px;text-align:center;font-size:14px;color:var(--muted)}
+#stocks .stEmpty button{margin:14px 4px 0}
+#stockDetail{width:min(640px,94vw);margin:auto;padding:24px;border-radius:14px;max-height:90vh;background:var(--card);color:var(--text);border:1px solid var(--edge);overflow:auto;overscroll-behavior:contain;font-size:13px}
+#stockDetail::backdrop{background:#030912ac;backdrop-filter:blur(4px)}
+#stockDetail .termHead{margin:0}
+#stockDetail .termHead h2{font-size:21px}
+#stockDetail h3{margin:19px 0 9px;color:var(--ink);font-size:15px;font-weight:660}
+#stockDetail>a{display:inline-block;margin-top:17px}
+#stockDetail .stValues{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;margin:17px 0;border-radius:8px;overflow:hidden}
+#stockDetail .stValues div{display:grid;gap:5px;background:var(--shade);padding:12px}
+#stockDetail .stValues small{font-size:11.5px;color:var(--muted)}
+#stockDetail .stValues strong{font-size:15px;color:var(--ink)}
+#stockDetail .stMeters>div{display:grid;grid-template-columns:60px 74px 1fr 49px;gap:9px;line-height:27px;font-size:12px;align-items:center}
+#stockDetail .stMeters i{height:5px;background:var(--shade);border-radius:3px;overflow:hidden}
+#stockDetail .stMeters em{display:block;height:100%;background:var(--chart-ink);border-radius:3px}
+#stockDetail .stMeters span:last-child{text-align:right}
+#stockDetail .stMeters b{font-weight:590}
+#stockDetail .trace{min-height:unset}
+@media(min-width:1410px){#stocks .reportGrid table tr>*{font-size:13px}}
+@media(max-width:1340px){
+  #stocks .stTables{grid-template-columns:minmax(0,1fr)}
+  #stocks .reportGrid table tr>*{font-size:13px}
+  #stocks .stList .reportGrid table tr>*:nth-child(2) button{max-width:165px}
+}
+@media(max-width:1130px){
+  #stocks .stFilters{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #stocks .stFilters>div:not(.qpChoice){grid-column:span 2;display:flex;align-items:center;gap:9px;justify-content:start}
+  #stocks .stHeat table{min-width:420px}
+}
+@media(max-width:950px){#stocks .stCharts{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:690px){
+  #stocks .stFilters{grid-template-columns:repeat(2,minmax(0,1fr));padding:13px;gap:9px 10px}
+  #stocks .stFilters>div{grid-column:span 2}
+  #stocks .stFilters>div>span{width:56px}
+  #stocks .stFilters select{font-size:12px;padding-inline:4px}
+  #stocks .stFilters .qpChoice button{padding-inline:9px}
+  #stocks .stMeta{margin-block:10px 14px}
+  #stocks .stBand h2{font-size:17px}
+  #stocks .stBand h2 span{font-size:13px}
+  #stocks .dailyStrip strong{font-size:18px}
+  #stocks .stList{padding:14px 10px}
+  #stocks .reportGrid table tr>*{font-size:12px}
+  #stocks .stList .reportGrid table tr>*:nth-child(2) button{max-width:120px}
+  #stocks .stTables,#stocks .stCharts,#stocks .stStack{gap:12px}
+  #stocks svg.stFigure:not([hidden],#mesh,#entryWave){font-size:15px}
+  #stocks .stBars>div{font-size:11.5px;grid-template-columns:minmax(78px,35%) minmax(50px,1fr) 54px}
+  #stockDetail{padding:14px}
+  #stockDetail .stValues div{padding:9px 7px}
+  #stockDetail .stValues strong{font-size:13px}
+  #stockDetail .stMeters>div{grid-template-columns:46px 63px 1fr 41px;gap:6px}
+}
+@media(max-width:400px){
+  #stocks .stFilters :is(label,div:not(.qpChoice)){gap:4px}
+  #stocks .stFilters>div>span{width:49px}
+  #stocks .stFilters .qpChoice button{padding-inline:7px}
+  #stocks .dailyStrip>div{padding:11px}
+  #stocks .dailyStrip strong{font-size:16px}
+}

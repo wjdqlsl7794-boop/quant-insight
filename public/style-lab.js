@@ -180,15 +180,15 @@ const finiteTerms=items=>terms.filter(t=>items.some(s=>s.id!=='market'&&num(s.va
 const populated=s=>s.series.some(r=>num(r.vw)||num(r.ew))
 const monthTag=date=>date.slice(2,7).replace('-','.')
 function phaseTable(panel,items,kr,stat,select){
-  const results=items.map(s=>({...s,bucket:conditionalStyle(s.rows,kr)}))
+  const results=items.map(s=>({...s,bucket:conditionalStyle(s.rows,kr,0)}))
   const keys=Object.keys(phases).filter(k=>results.some(s=>s.bucket[k].n))
   if(!keys.length){
     const explanation=note(kr.length?'현재 스타일 표본은 온전한 한 달의 시작과 종료를 모두 확인할 수 없습니다. 다음 달 첫 거래일 확보 후 국면별 분석에 포함합니다. ':'공개 한국 국면 판정 대기 중입니다. ')
     explanation.append(link('/regime.html','국면 확인 →'))
-    panel.append(head('국면별 다음 달 성과',fine('완결 월 기준')),explanation)
+    panel.append(head('국면별 동월 성과',fine('완결 월 기준')),explanation)
     return
   }
-  panel.replaceChildren(head('한국 국면별 다음 달 성과',group([['mean','월평균'],['hit','적중률']],stat,select,'국면 통계')))
+  panel.replaceChildren(head('한국 국면별 동월 성과',group([['mean','월평균'],['hit','적중률']],stat,select,'국면 통계')))
   panel.append(grid('국면별 한국 스타일 성과',['스타일',...keys.map(k=>phases[k])],results.filter(s=>keys.some(k=>s.bucket[k].n)).map(s=>{
     return [s.label,...keys.map(k=>{
       const r=s.bucket[k]
@@ -197,7 +197,7 @@ function phaseTable(panel,items,kr,stat,select){
       td.append(node('small',r.n+'개월'+(r.n<12?' *':'')))
       return td
     })]
-  })),note('한국 월간 국면의 다음 달 절대 가격수익률 · 적중률은 양수인 달의 비율 · * 12개월 미만 · 발표 당시 자료를 복원하지 않은 사후 분석입니다.'))
+  })),note('한국 월간 국면의 동월 절대 가격수익률 · 적중률은 양수인 달의 비율 · * 12개월 미만 · 발표 당시 자료를 복원하지 않은 사후 분석입니다.'))
 }
 const fineCell=text=>node('td',text,'labMuted')
 function publicSnapshot(){
@@ -359,22 +359,22 @@ const legs={'MKT-RF':'시장 − RF',SMB:'소형 − 대형',HML:'가치 − 성
 const sourceNote='KoreaFactors · 브라우저에 보존한 원본 · 자동 수집 및 재배포 권한 확인 중.'
 function phaseFactors(rows,kr,codes){
   const panel=section()
-  const result=byRegime(rows,kr,1)
+  const result=byRegime(rows,kr,0)
   const options=Object.entries(phases).filter(([k])=>result[k][codes[0]].n)
   if(!options.length){
-    panel.append(head('한국 국면별 다음 달 팩터 성과'),note('한국 국면 판정과 월별 팩터의 공통월이 확보되면 표시합니다.'))
+    panel.append(head('한국 국면별 동월 팩터 성과'),note('한국 국면 판정과 월별 팩터의 공통월이 확보되면 표시합니다.'))
     return panel
   }
   let key=options.find(([k])=>k===kr.at(-1)?.regime)?.[0]??options[0][0]
   function draw(){
     const s=result[key],n=s[codes[0]].n
     const columns=['팩터','월평균','월 적중률',...(n>1?['월 변동성','연율 샤프']:[])]
-    const table=grid('한국 국면과 다음 달 팩터',columns,codes.map(c=>{
+    const table=grid('한국 국면과 동월 팩터',columns,codes.map(c=>{
       const v=s[c],sharpe=conditionalSharpe(v)
       return [nameCell(factor[c],legs[c]),cell(v.mean,'%',11),cell(v.hit,'%',1,.5),
         ...(n>1?[pct(v.sd,'%',false),num(sharpe)?sharpe.toFixed(2):'변동 없음']:[])]
     }))
-    panel.replaceChildren(head('한국 국면별 다음 달 팩터 성과',group(options,key,k=>{key=k;draw()},'한국 국면')),
+    panel.replaceChildren(head('한국 국면별 동월 팩터 성과',group(options,key,k=>{key=k;draw()},'한국 국면')),
       node('p',kr.at(-1).month+' 판정까지 · 공통 '+n+'개월'+(n<12?' · 소표본':'')+' · KR_PUBLIC_REGIME_V2','minor'),table,
       note('적중률은 양수 비율이며 조건부 샤프는 월 산술평균 ÷ 표본표준편차 × √12입니다. 실제 공표일을 복원하지 않은 사후 분석입니다.'))
   }

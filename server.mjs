@@ -1,3 +1,4 @@
+import prices from './api/prices.js'
 import {pipeline} from './pipeline.mjs'
 import {forLedger,validateArchive,publicationStatus} from './archive.mjs'
 import {collectPulse} from './public-macro.mjs'
@@ -11,6 +12,9 @@ import {insightsStore} from './insights.mjs'
 import {openFeed} from './open-feed.mjs'
 
 const publicFiles = new Map([
+  ...['stocks','backtest','methodology','calendar'].map(id=>['/'+id+'.html',[id+'.html','text/html']]),
+  ...['stocks','stock-engine','backtest','backtest-engine','methodology','calendar','calendar-engine','long-history','kalman','kalman-view','episodes','episode-math'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
+  ...['stocks','backtest','guide','kalman','episodes'].map(id=>['/'+id+'.css',[id+'.css','text/css']]),
   ['/lab.html',['lab.html','text/html']],['/terminal.css',['terminal.css','text/css']],
   ...['terminal','overview','lab','lab-math','kr-model','index-strategies','terminal-chart','intelligence','macro-desk','initial-edition','style-math','style-lab'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ...['intelligence','macro-desk','style-lab'].map(id=>['/'+id+'.css',[id+'.css','text/css']]),
@@ -76,6 +80,7 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
         res.writeHead(200, {'Content-Type': mime+'; charset=utf-8'})
         return res.end(method === 'HEAD' ? undefined : data)
       }
+      if (path==='/api/prices')return await prices(req,res)
       if (path==='/api/research'||path==='/api/edition'){
         if(method!=='GET')return json(405,{error:'METHOD'})
         if(path==='/api/edition'&&searchParams.get('runs')==='1')return json(200,await publicationStatus())

@@ -64,7 +64,7 @@ function matrix(root,panel,series,source,compact=false){
     root.replaceChildren(p)
     return
   }
-  let key=current.regime??'Recovery',metric='avg',rel=true,lag=1
+  let key=current.regime??'Recovery',metric='avg',rel=true,lag=0
   function draw(){
     const cells=conditional(panel,series,lag,rel)
     const ranked=leaders(panel,cells,key)

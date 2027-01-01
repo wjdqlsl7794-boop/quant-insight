@@ -164,8 +164,8 @@ export function monthlyStyles(rows){
   }
   return out
 }
-export function conditionalStyle(rows,kr){
-  const lookup=new Map(kr.map(x=>[serial(x.month)+1,x.regime]))
+export function conditionalStyle(rows,kr,lag=1){
+  const lookup=new Map(kr.map(x=>[serial(x.month)+lag,x.regime]))
   const sample=monthlyStyles(rows)
   return Object.fromEntries(Object.keys(phases).map(k=>{
     const points=sample.filter(x=>lookup.get(serial(x.date))===k)
