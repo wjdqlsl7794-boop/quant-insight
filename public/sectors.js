@@ -1,6 +1,7 @@
 import {loadHistory,loadPrices} from './price-cache.js'
 import {buildTape} from './stock-engine.js'
-import {screenV6,factorsV6 as screenFactors,definitionsV6 as definitions,singleV6} from './screen-v6.js'
+import {weighting} from './basket-v8.js'
+import {screenV6,factorsV9 as screenFactors,definitionsV6 as definitions,singleV6} from './screen-v6.js'
 import {valuationBySector} from './analysis-v6.js'
 import {financialMap} from './fundamental-v5.js'
 import {etfsFor} from './etf-v6.js'
@@ -24,6 +25,7 @@ const table=(id,cols,body)=>'<div class="scroll reportGrid"><table id="'+id+'" d
 const select=(s)=>'<button class="secLink" data-sector="'+safe(s)+'">'+safe(s)+'</button>'
 const periods={'1D':'day','1W':'week','1M':'month','3M':'quarter','6M':'half',YTD:'ytd','1Y':'year'}
 const state={market:'ALL',w:'vw',factor:'momentum',cut:'base',period:'1M',...readRoute()}
+state.sectorW??=['ew','vw'].includes(state.w)?state.w:'vw'
 let tape,financials=[],report,stale=false,plotOrder=null,chartByTable=false,financeDelay=false
 
 function bars(rows){
@@ -92,11 +94,12 @@ function heat(r){
 function selection(){
   const sec=state.sector
   const d=screenV6(tape,{...state,scope:'sector',i:state.i,sectors:report.sectors,financials})
-  const url=routeLink('/stocks.html#v5-stock',{...state,scope:'sector',sector:sec})
+  const url=routeLink('/stocks.html#v5-stock',{...state,scope:'sector',sector:sec,side:'all'})
   const products=etfsFor(state.factor,sec)
   const fundLink='<a class="secGo" href="'+safe(routeLink('/etf.html',{factor:state.factor,sector:sec}))+'">ETF 비교 · '+(products.length?products.map(x=>safe(x.name)).join(' / '):'직접 매핑 없음')+' ↗</a>'
   const link='<a class="secGo" href="'+safe(url)+'">종목에서 조건 이어보기 →</a>'
   function leg(s){
+    if(s.constraint)return '<p>'+safe(s.constraint)+'</p>'
     if(!s.rows.length)return '<p>유효 종목이 부족합니다. 상하위 20%는 최소 10종목, 양방향 Top 10은 20종목이 필요합니다.</p>'
     return table('sec'+s.side,['순위','종목','업종코드','점수','비중','1D','기여도'],s.rows.slice(0,10).map((r,k)=>'<tr><td>'+(k+1)+'</td><td>'+safe(r.name)+'</td><td>'+safe(industry(r.code,d.signal,r.market))+'</td>'+td(r.score,x=>signed(x))+'<td>'+percentile(r.weight)+'</td>'+td(r.r)+td(r.impact,bp)+'</tr>').join(''))
   }
@@ -116,9 +119,10 @@ function render(){
     return
   }
   if(!screenFactors.includes(state.factor))state.factor='momentum'
-  report=sectorReport(tape,{...state,financials,screen:screenV6,factorList:screenFactors,
+  report=sectorReport(tape,{...state,w:state.sectorW,financials,screen:screenV6,factorList:screenFactors,
     fields:['value','growth','quality','momentum','lowVol','small','profitability','investment','lowBeta','liquid']})
   const r=report
+  if(state.factor==='sector9')for(const row of r.rows){const e=row.exposure.sector9;if(e)e.z=null}
   const available=Object.entries(periods).filter(([p,key])=>r.rows.some(row=>finite(row[key])))
   const periodMissing=!available.some(([p])=>p===state.period)
   const key=periods[state.period]
@@ -127,11 +131,11 @@ function render(){
   const options=r.rows.map(row=>[row.sector,row.sector])
   const sectorMissing=!r.rows.some(row=>row.sector===state.sector)
   if(sectorMissing)options.unshift([state.sector,'업종 선택'])
-  const controls='<div class="secFilters">'+choices('date','성과 기준일',dates,state.date)+choices('market','시장',[['ALL','전체'],['KOSPI','KOSPI'],['KOSDAQ','KOSDAQ']],state.market)+choices('w','가중 방식',[['vw','시가총액가중'],['ew','동일가중']],state.w)+choices('factor','스타일',screenFactors.map(k=>[k,label(k)]),state.factor)+choices('sector','섹터',options,state.sector)+choices('cut','섹터 내 선정',[['base','상하위 20%'],['quintiles','5분위 양단'],['top10','Top · Bottom 10'],['long20','상위 20%'],['long10','Top 10'],['all','전체 적격군'],['top20','상위 20개'],['top30','상위 30개'],['top50','상위 50개'],['bottom10','하위 10개'],['bottom20','하위 20개']],state.cut)+'</div>'
+  const controls='<div class="secFilters">'+choices('date','성과 기준일',dates,state.date)+choices('market','시장',[['ALL','전체'],['KOSPI','KOSPI'],['KOSDAQ','KOSDAQ']],state.market)+choices('sectorW','업종 수익·노출',[['vw','시가총액가중'],['ew','동일가중']],state.sectorW)+choices('w','업종 내 종목 비중',Object.entries(weighting),state.w)+choices('factor','스타일',screenFactors.map(k=>[k,label(k)]),state.factor)+choices('sector','섹터',options,state.sector)+choices('cut','섹터 내 선정',[['base','상하위 20%'],['quintiles','5분위 양단'],['top10','Top · Bottom 10'],['long20','상위 20%'],['long10','Top 10'],['all','전체 적격군'],['top20','상위 20개'],['top30','상위 30개'],['top50','상위 50개'],['bottom10','하위 10개'],['bottom20','하위 20개']],state.cut)+'</div>'
   const currentKst=new Date(Date.now()+9*3600000).toISOString().slice(0,10)
   const age=(Date.parse(currentKst)-Date.parse(tape.at(-1).date))/86400000
   status.textContent=r.date+' · 신호 '+r.signal+(age>1?' · 최신 시세 '+age+'일 경과':'')+(stale?' · 이전 저장본':'')+(financeDelay?' · 공시 정정 대조 지연':'')
-  const note='<p>업종 공표본 '+(r.release??'미확인')+' · 전일 거래 종목 '+pretty(r.total)+'개 중 '+pretty(r.mapped)+'개 분류 · 시총 '+percentile(r.capShare)+' · 미분류 '+(r.total-r.mapped)+'개 · 기여도 산출 '+r.rows.filter(s=>finite(s.impact)).length+'/'+r.rows.length+'개 섹터</p>'
+  const note='<p>업종 수익률·노출은 '+weighting[state.sectorW]+', 업종 내 종목 바스켓은 '+weighting[state.w]+' 기준입니다.</p><p>업종 공표본 '+(r.release??'미확인')+' · 전일 거래 종목 '+pretty(r.total)+'개 중 '+pretty(r.mapped)+'개 분류 · 시총 '+percentile(r.capShare)+' · 미분류 '+(r.total-r.mapped)+'개 · 기여도 산출 '+r.rows.filter(s=>finite(s.impact)).length+'/'+r.rows.length+'개 섹터</p>'
   if(!r.rows.length){root.innerHTML=controls+note+'<p>기준일 이전 45일 안에 검증된 업종 분류가 없습니다. 이전 기준일을 선택하세요.</p>';return}
   if(sectorMissing){
     root.innerHTML=controls+note+card('섹터 비교 보류',safe(state.date),
@@ -145,7 +149,7 @@ function render(){
   const sync='<label class="secSync"><input type="checkbox" id="syncBars" '+(chartByTable?'checked':'')+'> 순위표 정렬 연동</label>'
   const chart=card('코스피 대비 초과수익',choices('period','수익률 기간',[...(periodMissing?[[state.period,state.period+' · 자료 부족']]:[]),...available.map(([p])=>[p,p])],state.period),sync+'<div id="secBars">'+bars(ranked)+'</div>')
   const prior=tape[state.i-1]
-  const ratios=valuationBySector(prior.stocks,r.sectors,financialMap(financeDelay?null:financials,r.signal,prior.stocks,r.sectors),state.market,state.w)
+  const ratios=valuationBySector(prior.stocks,r.sectors,financialMap(financeDelay?null:financials,r.signal,prior.stocks,r.sectors),state.market,state.sectorW)
   const mult=x=>x.toFixed(2)+'배'
   const fundamentals=card('섹터 규모와 재무 지표','신호일 시총 · 당일 거래대금 · 연결 실적',
     table('secValue',['섹터','시가총액','거래대금','PBR','PER','가치 표본','ROE','ROE 표본'],r.rows.map(row=>{
@@ -153,7 +157,7 @@ function render(){
       return '<tr><td>'+select(row.sector)+'</td>'+td(row.cap,cap)+td(row.tradingValue,cap)+td(v?.pbr,mult)+td(v?.per,mult)+'<td>'+(v?.n||0)+'</td>'+td(v?.roe)+'<td>'+(v?.nRoe||0)+'</td></tr>'
     }).join(''))+'<p>직전 거래일 매매 종목 중 연결 실적 확인분. PBR과 PER은 양수 B/P와 E/P를 선택 방식으로 가중한 뒤 역수를 취합니다. ROE는 유효 기업의 가중평균입니다. 각 3개사 미만, 금융·부동산 및 공시 정정 확인 지연 시 보류합니다. 후행 배당·수급은 미확보입니다.</p>')
   const grid=card('섹터 순위','기본 1M · 변화는 5거래일 전 1M 순위 대비',rank(r.rows)+'<p>직전 거래일에 거래대금이 양수인 시장 전체를 집계합니다. 금융위원회 공시 등락률을 사용하며 기준가 차이와 무거래 건수를 표시합니다. 무거래 종목의 공시 등락률은 체결 수익률로 사용할 수 없습니다. 종목 누락 또는 비정상 등락은 해당 섹터 산출을 보류합니다.</p><p>미분류의 당일 기여 '+num(r.unmapped?.impact,bp)+' · 기여도 기준은 선택한 방식으로 가중한 자체 시장 바스켓입니다. 3M 이상과 국면별 월간 히트맵은 연속 월말 표본 확보 후 제공합니다.</p>')
-  const detail=card('스타일 노출','시장 전체 표준점수 · 셀을 눌러 종목 조회',heat(r)+'<p>셀 하단은 유효 종목 수와 섹터 시총 대비 비중입니다. 전체 시장에서 표준화한 선호 점수를 가중평균하며 3종목 미만은 산출하지 않습니다. 스크리너의 적격 조건은 노출과 종목 선별에만 사용합니다. 252일 위험지표는 고정 200종목 연구 표본이며 배당 자료는 검증 대기 중입니다.</p><details><summary>'+safe(label(state.factor))+' 산식 확인</summary><p>'+safe([definitions[state.factor]?.formula,definitions[state.factor]?.window,definitions[state.factor]?.direction,definitions[state.factor]?.rule].join(' · '))+' · <a href="/methodology.html">전체 방법론</a></p></details>')
+  const detail=card('스타일 노출','시장 전체 표준점수 · 셀을 눌러 종목 조회',heat(r)+'<p>셀 하단은 유효 종목 수와 섹터 시총 대비 비중입니다. 시장 전체 선호 점수의 가중평균입니다. 업종 상대가치는 업종 내부 표준화 신호라 노출 비교를 보류하고 종목 선별에만 씁니다. 유효 표본 3종목 미만은 산출하지 않습니다. 스크리너의 적격 조건은 노출과 종목 선별에만 사용합니다. 252일 위험지표는 고정 200종목 연구 표본이며 배당 자료는 검증 대기 중입니다.</p><details><summary>'+safe(label(state.factor))+' 산식 확인</summary><p>'+safe([definitions[state.factor]?.formula,definitions[state.factor]?.window,definitions[state.factor]?.direction,definitions[state.factor]?.rule].join(' · '))+' · <a href="/methodology.html">전체 방법론</a></p></details>')
   const charts='<div class="secCols">'+chart+'<div class="secStack">'+card('섹터 순환','코스피 대비 초과 · 가로 1M, 세로 1W (%p)',scatter(r.rows))+card('변동성과 수익','가로 21일 연환산 위험, 세로 1M 수익 (%)',scatter(r.rows,true))+'</div></div>'
   root.innerHTML=controls+note+head+'<div class="secCols">'+card('시장 기여도','전일 시총 면적 · 당일 기여도 색상',treemap(r.rows))+
     card('상승 종목 비율','당일 관측 종목 기준 · 거래대금 전일 대비',table('secBreadth',['섹터','관측 종목 수','상승 비율','거래대금 증감'],r.rows.slice().sort((a,b)=>b.breadth-a.breadth).map(x=>'<tr><td>'+select(x.sector)+'</td><td>'+x.matched+'</td>'+td(x.breadth,percentile)+td(x.valueChange)+'</tr>').join('')))+
@@ -169,6 +173,7 @@ root.addEventListener('change',e=>{
   }
   const key=e.target.dataset.pick
   if(!key)return
+  if(key==='sectorW'&&state.w===state.sectorW)state.w=e.target.value
   state[key]=e.target.value
   if(key==='factor')state.sector='ALL'
   if(key==='sector')state.scope='sector'
@@ -195,7 +200,7 @@ async function start(){
   try{
     const [prices,history,f]=await Promise.all([loadPrices(),loadHistory(),fetch('/api/history?financials=1',{credentials:'omit',signal:AbortSignal.timeout(20000)}).then(r=>r.ok?r.json():null).catch(()=>null)])
     tape=buildTape(prices.days)
-    financials=f?.rows?.length&&!f.stale?f.rows:null
+    financials=f?.rows?.length&&!f.stale&&f.asOf>=tape.at(-1).date?f.rows:null
     stale=Boolean(prices.stale||history.stale)
     financeDelay=!financials
     render()

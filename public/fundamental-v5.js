@@ -29,7 +29,7 @@ export function financialMap(financials,signal,stocks,sectors={},options={}){
   for(const s of stocks){
     const sector=sectors instanceof Map?sectors.get(s.code):sectors[s.code]
     const raw=snapshot.rows[s.code]
-    if(!sector||['금융·보험','부동산'].includes(sector)||!raw||s.cap<=0||!finite(s.cap)||!s.code.endsWith('0')||/스팩|인수목적|리츠|ETF|ETN/.test(s.name))continue
+    if(!sector||sector==='부동산'||(sector==='금융·보험'&&!options.includeFinance)||!raw||s.cap<=0||!finite(s.cap)||!s.code.endsWith('0')||/스팩|인수목적|리츠|ETF|ETN/.test(s.name))continue
     const [filed,receipt,equity,net,sales,op,roe,margin,cash,assets,debt,status]=raw
     if(!/^20\d{6}$/.test(filed)||date(filed)>=signal||date(receipt)>=signal||updates.get(s.code)>receipt)continue
     const good=net>0&&equity>0&&!classes.has(s.code.slice(0,5))
