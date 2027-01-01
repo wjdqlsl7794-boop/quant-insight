@@ -55,3 +55,16 @@ test('every page has the same terminal, market and lab navigation and local fact
     if(id==='factors')assert.match(text,/connect-src 'none'/)
   }
 })
+
+test('KoreaFactors history starting in 1980 joins by full calendar month without contaminating current returns',()=>{
+  const regimes=[{month:'2026-10',regime:'Slowdown'}]
+  const panel={names:{SMB:'규모'},type:'factor',rows:[
+    {month:'1980-01',SMB:null},{month:'1999-11',SMB:0.4},{month:'2026-11',SMB:0}
+  ]}
+  assert.deepEqual(matrix(panel,regimes).matched,['2026-11'])
+  assert.equal(forward(panel,regimes,()=>true,'SMB',1).mean,0)
+  for(const month of ['1999-13','2026-00','99-11','2026-11-30']){
+    assert.throws(()=>matrix({...panel,rows:[{month,SMB:0}]},regimes),/월 형식/)
+  }
+  assert.throws(()=>matrix({...panel,rows:panel.rows.concat(panel.rows[1])},regimes),/중복/)
+})
