@@ -9,8 +9,8 @@ const errors = new Set(['AUTH','KEY_REQUIRED','UPSTREAM','INVALID','EMPTY','LIMI
 // Keep no FRED series on the server. Scheduled checks only warm the Korean feeds.
 export function insightsStore({env={},load=readers,clock=Date.now}={}) {
   // Independent budgets keep regime traffic from exhausting dashboard capacity.
-  // At most 20 × 3 + 10 × 4 upstream FRED calls per rolling minute.
-  const pending=new Map(), cache=new Map(), budgets=new Map([['fred',20],['regime',10]])
+  // Render reserves room for 14 model calls and two 10-series pulses per minute.
+  const pending=new Map(), cache=new Map(), budgets=new Map([['fred',env.RENDER?14:20],['regime',env.RENDER?8:10]])
   const windows=new Map([['fred',[]],['regime',[]]])
   async function get(id) {
     if (!Object.hasOwn(readers,id)) return {error:'SOURCE'}

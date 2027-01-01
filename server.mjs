@@ -1,3 +1,6 @@
+import {pipeline} from './pipeline.mjs'
+import {forLedger,validateArchive} from './archive.mjs'
+import {collectPulse} from './public-macro.mjs'
 import {styleFeed,styleHistory} from './style-feed.mjs'
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
@@ -8,6 +11,8 @@ import {insightsStore} from './insights.mjs'
 import {openFeed} from './open-feed.mjs'
 
 const publicFiles = new Map([
+  ...['intelligence','macro-desk','initial-edition','style-math','style-lab'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
+  ...['intelligence','macro-desk','style-lab'].map(id=>['/'+id+'.css',[id+'.css','text/css']]),
   ['/', ['index.html','text/html']], ['/admin', ['index.html','text/html']], ['/app.js', ['app.js','text/javascript']],
   ['/ui.css', ['ui.css','text/css']], ['/logo.svg', ['logo.svg','image/svg+xml']], ['/cover.svg', ['cover.svg','image/svg+xml']],
   ['/data.html', ['data.html','text/html']], ['/data.css', ['data.css','text/css']],
@@ -35,13 +40,22 @@ function session(password, secure) {
   const val = password ? expires + '.' + sign(password, expires) : ''
   return 'port_sid=' + val + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (password ? sessionAge : 0) + (secure ? '; Secure' : '')
 }
-export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed(), insights=insightsStore({env}), styles=styleFeed({env,log:console.info}), history=styleHistory({env})}={}) {
+export async function app({env=process.env, load = now => loadMarket({env,now}), publicFeed=openFeed(),research=pipeline({env,feed:publicFeed}), insights=insightsStore({env}), styles=styleFeed({env,log:console.info}), history=styleHistory({env})}={}) {
   const pass = env.PORT_PASSWORD || ''
   const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
-  const loginReady = pass.trim().length >= 16 && !['KRX_API_KEY','DATA_GO_KR_KEY','FRED_API_KEY',
+  const loginReady = pass.trim().length >= 16 && !['KRX_API_KEY','DATA_GO_KR_KEY','CUSTOMS_API_KEY','FRED_API_KEY',
     'ECOS_API_KEY','BOK_API_KEY','DART_API_KEY','OPEN_DART_API_KEY','OPENDART_API_KEY'].some(name=>pass.trim()===env[name]?.trim())
   const store = await marketStore({load, directory: env.DATA_DIR})
   const failures = new Map()
+  let pulse,requests=[]
+  async function riskNow(){
+    if(pulse)return pulse
+    requests=requests.filter(t=>Date.now()-t<60000)
+    if(requests.length>=2)return []
+    requests.push(Date.now())
+    pulse=collectPulse({env}).catch(()=>[]).finally(()=>{pulse=null})
+    return pulse
+  }
   const web = createServer(async (req,res) => {
     const json = (status,data) => {
       res.writeHead(status, {'Content-Type':'application/json; charset=utf-8'})
@@ -60,6 +74,27 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
         const data = await readFile(new URL('./public/' + file,import.meta.url))
         res.writeHead(200, {'Content-Type': mime+'; charset=utf-8'})
         return res.end(method === 'HEAD' ? undefined : data)
+      }
+      if (path==='/api/research'||path==='/api/edition'){
+        if(method!=='GET')return json(405,{error:'METHOD'})
+        const archive=path==='/api/edition'||searchParams.get('edition')==='1'
+        const result=path==='/api/edition'?await research.read():await research.get({archive})
+        if(!result)return json(503,{error:'COLD'})
+        if(archive){
+          const edition=forLedger(result)
+          return validateArchive(edition)?json(200,edition):json(503,{error:'INVALID'})
+        }
+        // Only relative levels on style observation dates are needed in the browser.
+        const dates=new Set(result.market.styles.flatMap(style=>style.series.flatMap(r=>[r.baseDate,r.date])))
+        const matched=(result.market.kospi||[]).filter(r=>dates.has(r.date)&&Number.isFinite(r.value)&&r.value>0)
+        const kospi=matched.map(r=>({date:r.date,value:r.value/matched[0].value*100}))
+        const view={...result,market:{...result.market,kospi}}
+        const risk=result.macro?.risk??[]
+        if(!risk.some(r=>r.source==='FRED')&&env.FRED_API_KEY){
+          const rows=await riskNow()
+          return json(200,{...view,macro:{...result.macro,risk:[...risk,...rows]}})
+        }
+        return json(200,view)
       }
       if (path === '/api/insights') {
         if (method !== 'GET') return json(405,{error:'METHOD'})
