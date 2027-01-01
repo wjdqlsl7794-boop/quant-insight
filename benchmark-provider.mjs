@@ -1,6 +1,7 @@
 import {createHash, timingSafeEqual} from 'node:crypto'
 import {readKrxRows, fromFsc, MIN_ROWS} from './feed.mjs'
 import {fscControl} from './benchmark-control.mjs'
+import {krxAvailability} from './benchmark-availability.mjs'
 import {marketDay} from './public/calendar-engine.js'
 
 const METHOD = 'KRX_COMMON_V1'
@@ -11,8 +12,8 @@ const EXCLUDED_GROUPS = new Set([
   '수익증권', '주식예탁증권', '외국주권', '외국주식예탁증권', '외국주식', '상장지수펀드',
   'ETF', 'ETN', '신주인수권증권', '신주인수권증서',
 ])
-const privateRoutes = new Set(['snapshot','constituents','latest','validation','history','control'])
-const dateRoutes = new Set(['snapshot','constituents','validation','control'])
+const privateRoutes = new Set(['snapshot','constituents','latest','validation','history','control','availability'])
+const dateRoutes = new Set(['snapshot','constituents','validation','control','availability'])
 const codePattern = /^[0-9A-Z]{6}$/
 const compareCode = (a,b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0
 
@@ -146,6 +147,17 @@ function earliestBusinessDay(date) {
   } while (session === '주말' || session === '신정 휴장')
   return {next,session}
 }
+// Expected FSC delivery is an estimate. An observed complete earlier delivery still wins.
+function expectedFscRelease(date) {
+  const cursor=new Date(date+'T00:00:00Z')
+  let next, label
+  do {
+    cursor.setUTCDate(cursor.getUTCDate()+1)
+    next=cursor.toISOString().slice(0,10)
+    label=marketDay(next,'KR')
+  } while (label==='주말' || label.endsWith('휴장'))
+  return next+'T13:00:00+09:00'
+}
 function publicationWindow(date, now, snapshot) {
   const today = new Date(now + 9*3600000).toISOString().slice(0,10)
   if (date >= today) return {error:'SESSION_NOT_CLOSED'}
@@ -167,6 +179,7 @@ export function benchmarkProvider({env, readCachedMarket, readComparisonMarket, 
   // Bounded process cache. Durable history is read back by the Sites consumer from its DB.
   const cache = new Map(), failures = new Map(), running = new Map(), history = []
   const independentControl = fscControl({env,fetchControl,fetchImpl,clock,minimumCount:MIN_ROWS.KOSPI})
+  const auditKrx=krxAvailability({env,fetchRows,fetchImpl,clock})
   let minute = -1, starts = 0
   async function collect(date, key, minimumReceipt) {
     const day = date.replaceAll('-','')
@@ -255,20 +268,39 @@ export function benchmarkProvider({env, readCachedMarket, readComparisonMarket, 
     if (!privateRoutes.has(route)) return null
     const probe = method === 'HEAD' && route === 'snapshot'
     if (method !== 'GET' && !probe) return errorReply(405,'METHOD')
-    const denied = checkAccess(env,auth,route !== 'control')
+    const denied = checkAccess(env,auth,!['control','availability'].includes(route))
     if (denied) return denied
     const dated = dateRoutes.has(route)
-    if (Array.from(query.keys()).some(k=>k!=='date' || !dated) || query.getAll('date').length !== Number(dated))
+    const auditKrxRows=route==='availability' && query.getAll('krx').length===1 && query.get('krx')==='1'
+    if (Array.from(query.keys()).some(k=>(k!=='date' || !dated) && !(k==='krx' && auditKrxRows)) || query.getAll('date').length !== Number(dated))
       return errorReply(400,'INVALID_QUERY')
     if (probe) return isoDate(query.get('date')) ? {status:204,body:null} : errorReply(400,'INVALID_QUERY')
-    if (route === 'control') {
+    if (route === 'control' || route === 'availability') {
       const date = query.get('date'), now = clock()
       if (!isoDate(date)) return errorReply(400,'INVALID_QUERY')
       const today = new Date(now + 9*3600000).toISOString().slice(0,10)
       if (date >= today) return errorReply(409,'SESSION_NOT_CLOSED')
       const floor = Date.parse(earliestBusinessDay(date).next+'T13:00:00+09:00')
-      if (now < floor) return errorReply(409,'FSC_PUBLICATION_PENDING')
+      if (route==='control' && now < floor) return errorReply(409,'FSC_PUBLICATION_PENDING')
+      if (route==='availability' && (now-Date.parse(date+'T00:00:00+09:00'))>45*86400000)
+        return errorReply(400,'INVALID_QUERY')
       const result = await independentControl(date,floor)
+      const expected=expectedFscRelease(date)
+      const waiting=result.reason==='UNIVERSE_CONTROL_EMPTY' && result.availability?.total===0 && now<Date.parse(expected)
+      if (route==='availability') {
+        const {codes,...technical}=auditKrxRows?await auditKrx(date):{}
+        if(codes?.size && result.codes && technical.kospi?.wrong_date===0 && technical.kospi?.missing_date===0 &&
+          technical.kospi?.wrong_market===0 && technical.kospi?.invalid_code===0 && technical.kospi?.duplicates===0){
+          const overlap=[...codes].filter(code=>result.codes.has(code)).length
+          technical.fsc_comparison={krx_only:codes.size-overlap,fsc_only:result.codes.size-overlap}
+        }
+        const krx=auditKrxRows?technical:null
+        return {status:200,body:{requested_date:date,checked_at:new Date(clock()).toISOString(),
+          expected_fsc_release:expected,fsc_status:waiting?'WAITING_FOR_PROVIDER_PUBLICATION':result.reason??'COMPLETE',
+          fsc_receipt:result.receipt??result.summary?.receipt,fsc:result.availability??null,krx}}
+      }
+      if (waiting) return {status:409,body:{reason:'WAITING_FOR_PROVIDER_PUBLICATION',receipt:result.receipt,
+        availability:result.availability,expected_fsc_release:expected}}
       if (result.status !== 200) {
         const reply = errorReply(result.status,result.reason)
         if (result.receipt) reply.body.receipt = result.receipt

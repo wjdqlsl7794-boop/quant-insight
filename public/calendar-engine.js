@@ -25,7 +25,7 @@ export function schedule(now){
   return {week,today,next:events.find(e=>e.when>kst(now)),events}
 }
 const closures={
-  KR:{'2026-12-31':'연말 휴장','2027-01-01':'신정 휴장','2027-01-04':'10시 개장'},
+  KR:{'2026-12-25':'성탄 휴장','2026-12-31':'연말 휴장','2027-01-01':'신정 휴장','2027-01-04':'10시 개장'},
   US:{'2026-12-25':'성탄 휴장','2027-01-01':'신정 휴장','2027-01-18':'휴장'}
 }
 export function marketDay(date,market){

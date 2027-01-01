@@ -331,3 +331,37 @@ test('portal authentication errors stay distinct and reflected messages are with
   assert.equal(result.body.reason,'UNIVERSE_CONTROL_SOURCE_AUTH')
   assert.deepEqual(result.body.receipt,{http_status:200,result_code:'30',result_message:null})
 })
+
+test('empty total before expected release is a dated receipt and remains distinct from missing markets or credentials',async()=>{
+  const at=Date.parse('2027-01-02T08:15:00+09:00')
+  const rows=[]
+  const runner=benchmarkProvider({env:{BENCHMARK_SERVICE_TOKEN:token,FINANCE_API_KEY:'example'},
+    clock:()=>at,readCachedMarket:()=>({}),fetchImpl:async()=>Response.json({
+      response:{header:{resultCode:'00',resultMsg:'NORMAL SERVICE.'},body:{totalCount:rows.length,pageNo:1,items:{item:rows}}}})})
+  const run=(route='control',day=date,credential=auth)=>runner('GET','/api/benchmark/'+route,new URLSearchParams({date:day}),credential)
+  assert.equal((await run('availability',date,'')).status,401)
+  const empty=await run()
+  assert.equal(empty.status,409)
+  assert.equal(empty.body.reason,'WAITING_FOR_PROVIDER_PUBLICATION')
+  assert.equal(empty.body.expected_fsc_release,'2027-01-04T13:00:00+09:00')
+  assert.deepEqual(empty.body.availability,{requested_date:date,response_date:null,total:0,received:0,unique:0,pages:1,markets:{KOSPI:0,KOSDAQ:0,KONEX:0}})
+  assert.equal((await run('availability')).body.krx,null)
+  rows.push({basDt:'20261229',srtnCd:'123456',mrktCtg:'KOSDAQ'})
+  const partial=await run('availability','2026-12-29')
+  assert.equal(partial.body.fsc_status,'UNIVERSE_CONTROL_KOSPI_EMPTY')
+  assert.equal(partial.body.fsc.total,1)
+})
+test('explicit KRX date diagnostics never return raw issues and cannot enable a licensed snapshot',async()=>{
+  const h=harness({env:{KRX_BENCHMARK_LICENSE_SCOPE:''}})
+  assert.equal((await h.call('availability','date='+date+'&krx=1','')).status,401)
+  const r=await h.call('availability','date='+date+'&krx=1')
+  assert.equal(r.body.krx.kospi.rows,701)
+  assert.deepEqual(r.body.krx.kospi.response_dates,['20261230'])
+  assert.equal(r.body.krx.master.source_class_counts.reit,1)
+  assert.equal(r.body.krx.master.source_class_counts.preferred_other_class,1)
+  assert.equal(r.body.krx.master.source_class_counts.ordinary,699)
+  assert.equal(r.body.krx.code_comparison.daily_only,0)
+  const serialized=JSON.stringify(r.body)
+  assert.ok(!serialized.includes('0120G0')&&!serialized.includes('MKTCAP')&&!serialized.includes('종목1'))
+  assert.equal((await h.call()).status,403)
+})
