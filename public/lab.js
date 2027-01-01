@@ -1,4 +1,5 @@
 import {indexSet,matrix,forward,groups} from './lab-math.js'
+import {decisionModel} from './analysis-v6.js'
 import {koreaModel,episodes} from './kr-model.js'
 import {initial} from './initial-edition.js'
 import {phases,publicPairs,styleLabels,pairMetrics,monthlyStyles,styleRows} from './style-math.js'
@@ -85,7 +86,7 @@ function explorer(p,series,last){
     '<p class="labCaption">조건월 다음 달부터 복리 누적합니다. 최악 낙폭은 각 구간의 월말 자산가치 기준 최대낙폭 중 최저값입니다. 구간은 중첩될 수 있습니다. '+(Object.keys(options).length<11?'검증된 변화 이력이 있는 조건만 표시합니다.':'')+'</p>'
 }
 function draw(){
-  const kr=koreaModel(data.macro),series=kr?.series||[],last=series.at(-1)
+  const kr=decisionModel(data.macro),series=kr?.series||[],last=series.at(-1)
   if(!last){root.textContent='한국 국면 기준월을 확인 중입니다.';return}
   const all=panels(series)
   const p=Object.hasOwn(all,source)?all[source]:all.index
@@ -96,7 +97,7 @@ function draw(){
   const available=Object.fromEntries(Object.entries(all).map(([k,v])=>[k,v.label]))
   const panel=(id,title,caption,content)=>'<section class="termCard" id="'+id+'"><div class="termHead"><h2>'+title+'</h2><span>'+safe(caption)+'</span></div>'+content+'</section>'
   const header='<div class="labRow labSources">'+select('source',available,source,'비교 자료')+(['price','legs','ff'].includes(source)?toggle():'')+'</div>'
-  const footer='<p class="labCaption">'+safe(p.note)+' 월말 기준 최신 개정치로 계산한 사후 통계입니다. 발표 시점의 투자 가능 성과를 의미하지 않습니다.</p>'
+  const footer='<p class="labCaption">'+safe(p.note)+' 한국 칼만 · 월말 기준 최신 개정치로 계산한 사후 통계입니다. 발표 시점의 투자 가능 성과를 의미하지 않습니다.</p>'
   const info=near.nearest.map(x=>safe(x.month)).join(' · ')
   root.innerHTML=panel('matrix','한국 국면별 성과 · 사후 분석',last.month+' · '+(phases[last.regime]||'경계')+' '+near.duration+'개월째',header+matrixBody(p,series,last)+footer+
      '<p class="labCaption">'+(info?'지수 수준과 전월차가 비슷했던 이전 국면　'+info+'　':'')+(!all.price?'종목별 스타일은 완결월이 부족해 일별 비교에서 제공합니다. ':'')+'보관 자료는 이 브라우저에 유효한 공통월이 있을 때만 선택할 수 있습니다.</p>')+

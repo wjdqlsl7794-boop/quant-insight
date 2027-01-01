@@ -1,5 +1,6 @@
 import {buildTape,marketDetail} from './stock-engine.js'
 import {loadPrices} from './price-cache.js'
+import {distribution,decisionModel} from './analysis-v6.js'
 import {koreaModel} from './kr-model.js'
 import {initial} from './initial-edition.js'
 import {rememberPublic,phases,stylePerformance,spreadPerformance,publicPairs} from './style-math.js'
@@ -19,7 +20,7 @@ const buttons=(key,opts,value)=>'<div class="qpChoice">'+opts.map(([k,v])=>'<but
 const unit=(label,note,cl='')=>'<div><span>'+esc(label)+'</span><b class="'+cl+'">'+esc(note)+'</b></div>'
 const block=(cells)=>'<div class="qpFacts">'+cells.join('')+'</div>'
 const grid=(names,rows)=>'<div class="qpFlow" tabindex="0"><table class="qpTable"><thead><tr>'+names.map(n=>'<th>'+esc(n)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
-const controls={breadth:'breadth',concentration:'top10',period:'300',weight:'vw',term:'1W'}
+const controls={compare:'252',breadth:'breadth',concentration:'top10',period:'300',weight:'vw',term:'1W'}
 let data=initial,busy=false,done=false,failed=false,chartId=0,drawModels
 function state(){
   return (busy?'새 자료 확인 중':failed?'조회 지연 · 저장본':data.warning?'저장본':'조회 완료')+' · '+time(data.checkedAt)
@@ -68,7 +69,7 @@ function model(m,name,kind){
   return '<a class="qpModel" href="/regime.html"><small>'+name+'<i>'+esc(p?.month||'공통월 대기')+'</i></small><div><b class="qpPhase '+esc(p?.regime)+'">'+value+'</b>'+points+'</div><span>'+esc(message)+'</span><div class="qpMeter"><em style="width:'+Math.min(100,100*(m?.coverage||0)/(m?.total||1))+'%"></em></div><span>입력 '+(m?.coverage??0)+' / '+(m?.total??kind)+' · '+(p?'월간':'미확정')+'</span></a>'
 }
 function regimes(m,full=false){
-  return '<div class="qpModels '+(full?'qpFull':'')+'">'+model(koreaModel(m),'한국 국면',4)+model(m?.us,'미국 칼만',6)+'</div>'
+  return '<div class="qpModels '+(full?'qpFull':'')+'">'+model(decisionModel(m),'한국 칼만',4)+model(m?.us,'미국 칼만',6)+'</div>'
 }
 function riskView(rows=[]){
   const top=title('금리 · 환율 · 원자재','월간 국면과 별도로 보는 최근 관측값')
@@ -86,24 +87,22 @@ function riskView(rows=[]){
 }
 function breadthTable(rows){
   const last=rows.at(-1)
-  const labels={breadth:'상승 비율',decline:'하락 비율',ad:'등락주선',median:'등락률 중앙값',dispersion:'등락률 표준편차',turnoverTop10:'거래대금 상위 10',semiShare:'삼성전자 · SK하이닉스 시총',top2:'시총 상위 2',top5:'시총 상위 5',top10:'시총 상위 10',ma20:'20일선 상회',ma60:'60일선 상회',ma200:'200일선 상회',high52:'52주 신고가 비율',low52:'52주 신저가 비율'}
-  const records=[],short=[]
-  const own=rows.filter(x=>x.adSince===last.adSince).slice(-253)
+  const labels={breadth:'상승 비율',decline:'하락 비율',ad:'등락주선',median:'등락률 중앙값',dispersion:'등락률 표준편차',turnoverTop10:'거래대금 상위 10',semiShare:'삼성전자 · SK하이닉스 시총',top2:'시총 상위 2',top5:'시총 상위 5',top10:'시총 상위 10',ma20:'20일선 상회',ma60:'60일선 상회',ma120:'120일선 상회',ma200:'200일선 상회',high52:'52주 신고가 비율',low52:'52주 신저가 비율'}
+  const records=[]
   for(const [id,label] of Object.entries(labels)){
-    if(!finite(last[id]))continue
-    const a=last[id],b=own.at(-2)?.[id],sample=own.slice(0,-1).map(x=>x[id]).filter(finite)
-    const num=id==='ad',level=num?number(a,0):pct(a)
-    if(!finite(b)||sample.length<5){short.push(label+' '+level+' ('+number(sample.length+1,0)+'일)');continue}
-    const percentile=(sample.filter(x=>x<a).length+.5*sample.filter(x=>x===a).length)/sample.length
-    const rank='<span style="display:inline-block;min-width:74px;padding:2px 6px;background:linear-gradient(to right,color-mix(in srgb,var(--accent) 16%,transparent) '+pct(percentile)+',transparent '+pct(percentile)+')">'+pct(percentile,1)+'</span>'
-    const v=a-b
-    records.push([esc(label),level,num?number(v,0,true):pp(v),rank,number(sample.length,0)+'일'])
+    const d=distribution(rows,id,+controls.compare)
+    if(!d)continue
+    const previous=rows.at(-2),b=previous?.[id],num=id==='ad'
+    const format=v=>num?number(v,0):pct(v)
+    const move=finite(b)&&(id!=='ad'||last.adSince===previous.adSince)?(num?number(d.latest-b,0,true):pp(d.latest-b)):'N/A'
+    const title=esc(label+' · '+format(d.latest)+' · 직전 '+d.n+'일 · 최소 '+format(d.min)+' · 중앙 '+format(d.median)+' · 최대 '+format(d.max))
+    const rank=finite(d.rank)?'<b>'+pct(d.rank,1)+'</b>':'<small>표본 부족</small>'
+    records.push([esc(label),format(d.latest),move,'<span title="'+title+'">'+rank+'</span>',d.n+'일'+(d.n>=60?' · '+d.label:''),...([d.min,d.median,d.max].map(v=>finite(v)?format(v):'N/A'))])
   }
-  const pending=[20,60,200].filter(n=>!finite(last['ma'+n]))
-  return card(title('확산도와 집중도',esc(last.date)+' 종가')+
-    (records.length?grid(['지표','현재','전일 변화','과거 백분위','비교 기간'],records):'')+
-    (short.length?'<p class="qpNote">백분위 산출 전 · '+esc(short.join('　'))+'</p>':'')+
-    '<p class="qpNote">당일을 제외한 최근 최대 252거래일 중 관측값이 5개 이상인 지표만 비교합니다. 동률은 절반을 반영합니다. '+(pending.length?'이동평균선 '+pending.join('·')+'일은 종목별 연속 시세 확보 후 표시합니다.':'')+'</p>')
+  const pending=[20,60,120,200].filter(n=>!finite(last['ma'+n]))
+  return card(title('확산도와 집중도',buttons('compare',[['252','1Y'],['756','3Y'],['1260','5Y']],controls.compare))+
+    grid(['지표','현재','전일 변화','백분위','관측 수','최소','중위','최대'],records)+
+    '<p class="qpNote">'+esc(last.date)+' 제외 · 직전 최대 '+controls.compare+'거래일. 60일 미만은 백분위 보류, 동률은 절반 반영. '+(pending.length?pending.join('·')+'일 이동평균선은 이력 부족입니다.':'')+'</p>')
 }
 function focusView(m){
   const parts=[]
@@ -146,7 +145,7 @@ function marketView(){
   const periods=[['5','1주'],['21','1개월'],['63','3개월'],['126','6개월'],['252','1년']].filter(([n])=>+n<h.length)
   periods.push([String(h.length),'전체'])
   const chartHead='<div class="qpBar"><h2>시장 내부 강도</h2><small>'+esc(m.asOf)+' · 코스피·코스닥 '+number(q.n,0)+'종목</small>'+buttons('period',periods,String(Math.min(+controls.period,h.length)))+'</div>'
-  const choices=[['breadth','상승 비율'],['ad','등락주선'],['ma20','20일선 위'],['ma60','60일선 위'],['ma200','200일선 위']].filter(([k])=>finite(q[k]))
+  const choices=[['breadth','상승 비율'],['ad','등락주선'],['ma20','20일선 위'],['ma60','60일선 위'],['ma120','120일선 위'],['ma200','200일선 위']].filter(([k])=>finite(q[k]))
   const changes=[finite(h.at(-2)?.breadth)&&h.at(-2).date===q.baseDate?'1일 '+pp(q.breadth-h.at(-2).breadth):'',finite(q.breadth5)?'1주 '+pp(q.breadth5):'',finite(q.breadth21)?'1개월 '+pp(q.breadth21):''].filter(Boolean).join(' · ')
   const left=card(title('시장 확산',buttons('breadth',choices,breadth))+
     '<div class="qpBig">'+(breadth==='ad'?number(q.ad,0):pct(q[breadth],1))+'<small>'+(breadth==='ad'?'누적 순상승 종목 수':breadth==='breadth'?changes:'대상 '+number(q[breadth+'N'],0)+'종목')+'</small></div>'+
@@ -288,7 +287,7 @@ function briefing(m,macro,headline){
   const previous=prior?.date===q.baseDate?prior:null
   const daily=stylePerformance(m.styles,'vw','1D')
     .filter(s=>s.id!=='market'&&s.rows.at(-1)?.date===m.asOf&&finite(s.values['1D']))
-  const regime=koreaModel(macro)?.series
+  const regime=decisionModel(macro)?.series
   const latest=regime?.at(-1),past=regime?.at(-2)
   const moves=['breadth','top10','turnoverTop10'].flatMap((key,i)=>
     finite(q[key])&&finite(previous?.[key])?[['상승 비율','시총 상위 10 비중','거래대금 상위 10 비중'][i]+' '+pp(q[key]-previous[key])]:[])
@@ -297,7 +296,7 @@ function briefing(m,macro,headline){
     ['핵심 지표','시총가중 '+rate(q.vw)+' · 상승 비율 '+pct(q.breadth,1)+' · 시총 상위 10종목 제외 '+rate(q.exTop10)],
     ['전일 대비',moves.join(' · ')||'직전 거래일 수치 대조 중'],
     ['스타일',daily.slice(0,2).map(r=>r.label+' '+rate(r.values['1D'])).join(' · ')+(daily.length?' (시총가중 상위)':'종가 대조 중')],
-    ['한국 국면',timeSeries+' · 월간 개정치'],
+    ['한국 칼만',timeSeries+' · 월간 개정치'],
     ['위험','종목 간 표준편차 '+pct(q.dispersion)+' · 시장 연율 변동성 '+pct(q.volatility,1)],
     ['다음 거래일','상승 종목이 50%를 넘고, 시총 상위 10종목을 제외해도 플러스인지 확인']
   ]

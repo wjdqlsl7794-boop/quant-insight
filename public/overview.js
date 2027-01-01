@@ -1,3 +1,4 @@
+import {decisionModel} from './analysis-v6.js'
 import {initial} from './initial-edition.js'
 import {koreaModel,episodes} from './kr-model.js'
 import {phases,stylePerformance,styleRows,publicPairs} from './style-math.js'
@@ -49,7 +50,7 @@ function draw(){
   workbench.id='v5Dashboard'
   root.innerHTML=tick+summary(m)+'<div class="overviewGrid">'+
     panel('규모별 누적 수익률','/styles.html','스타일 분석','<div id="sizePlot"></div><div class="termFoot">'+styleName(weight)+' · 전일 시총 기준 3등분 · 종가 수익률 · 배당 제외</div>')+
-    panel('경기국면','/regime.html','국면 분석',regime(koreaModel(data.macro),'한국')+regime(data.macro.us,'미국')+'<a class="labJump" href="/regime.html#performance">국면별 성과 비교 <b>동월 분석 →</b></a>')+
+    panel('경기국면','/regime.html','국면 분석',regime(decisionModel(data.macro),'한국 칼만')+regime(data.macro.us,'미국')+'<a class="labJump" href="/regime.html#performance">국면별 성과 비교 <b>동월 분석 →</b></a>')+
     panel('스타일 상대강도 · V4','/styles.html','전체 순위',performance(m))+
     panel('팩터 롱숏 · V4','/factors.html','독립 분석',factors(m))+
     '</div><div class="deskRead"><a href="/#market">시장 브리핑과 종목 탐색 →</a><span>전일 대비 지표는 각 공급원의 최종 거래일을 기준으로 합니다.</span></div>'+

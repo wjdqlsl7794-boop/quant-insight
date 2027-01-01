@@ -2,8 +2,8 @@
 export async function relay(req,res,op) {
   res.setHeader('Cache-Control','private, no-store')
   const error = (status,code) => res.status(status).json({error:code})
-  const isData=op==='insights',readOnly=isData||op==='research'
-  const origin = process.env.RENDER_ORIGIN?.trim() || (['insights','research','styles','style-history','market'].includes(op)?'https://port-kr-market.onrender.com':null)
+  const isData=op==='insights',readOnly=isData||op==='research'||op==='etf'
+  const origin = process.env.RENDER_ORIGIN?.trim() || (['etf','insights','research','styles','style-history','market'].includes(op)?'https://port-kr-market.onrender.com':null)
   if (!/^https:\/\/[a-z0-9-]+\.onrender\.com\/?$/i.test(origin || '')) return error(503,'SETUP')
   const method = req.method
   if (!(op === 'refresh' || readOnly || op === 'styles' || op === 'style-history' ? ['GET'] : ['GET','POST','DELETE']).includes(method)) return error(405,'METHOD')

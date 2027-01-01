@@ -8,7 +8,8 @@ import {stockBaskets,buildTape} from '../public/stock-engine.js'
 import {koreaModel} from '../public/kr-model.js'
 import {kalmanSeries} from '../public/kalman.js'
 import {study} from '../public/study-snapshot.js'
-import {todayKst,filings} from '../history-source.mjs'
+import {etfCatalog} from '../public/etf-v6.js'
+import {todayKst,filings,validDay} from '../history-source.mjs'
 import {collect,store,assertCoverage} from './publish.mjs'
 import {branchStore} from './universe-publish.mjs'
 import {riskSnapshot} from './risk-v5.mjs'
@@ -194,6 +195,71 @@ export async function refresh(book,log,{read=collect,publish=store,prices=equity
   book.runs=[log,...book.runs].slice(0,360)
   if(!validBook(book))throw Error('UNSAFE_OUTPUT')
 }
+// One public response per job, shared by the V5 checks and optional post-validation
+// audit. Rejected requests stay rejected for the job, avoiding repeat long backfills.
+export function oncePerRun(read){
+  let task
+  return ()=>task??=Promise.resolve().then(()=>read())
+}
+
+async function readEtf(){
+  const response=await fetch('https://port-kr-market.onrender.com/api/etf',{
+    signal:AbortSignal.timeout(48000),redirect:'error',credentials:'omit',headers:{Accept:'application/json'}})
+  if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error('ETF_UNAVAILABLE')
+  return response.json()
+}
+export function etfMetadata(data,date){
+  if(data?.source!=='FSC')return {status:'UPSTREAM'}
+  if(['SETUP','AUTH','LIMIT','EMPTY','INVALID','UPSTREAM'].includes(data.error))return {status:data.error}
+  if(data.error||!validDay(data.asOf)||!Array.isArray(data.funds)||!data.funds.length)return {status:'INVALID'}
+  if(data.status==='STALE')return {status:'STALE'}
+  if(data.asOf!==date)return {status:'DATE'}
+  if(data.status!=='RESEARCH ONLY'||data.funds.length!==etfCatalog.length||
+    new Set(data.funds.map(f=>f?.code)).size!==etfCatalog.length||
+    data.funds.some(f=>!etfCatalog.some(x=>x.code===f?.code)||!Array.isArray(f.rows)||
+      f.rows.at(-1)?.date!==date||!Number.isFinite(f.rows.at(-1)?.close)||!(f.rows.at(-1)?.close>0)))return {status:'INVALID'}
+  return {status:'MATCH',count:data.funds.length}
+}
+
+// Only after the publication guard accepted a draft, never during private KRX checks.
+// Optional diagnostics must not block the original atomic commit. No raw provider JSON.
+export async function operationalAudit(book,log,{prices,reports,etf=readEtf,clock=Date.now}){
+  if(!log.published||log.status==='failed'||book.runs[0]!==log)return
+  const at=clock()
+  if(!Number.isFinite(Date.parse(log.start))||at-Date.parse(log.start)>390000)return
+  if(Buffer.byteLength(JSON.stringify(book))>850000)return
+  let timer
+  const deadline=new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(Error('V6_DEADLINE')),55000)
+    timer.unref()
+  })
+  const [px,fin,product]=await Promise.allSettled([prices,reports,etf].map(fn=>
+    Promise.race([Promise.resolve().then(fn),deadline])))
+  clearTimeout(timer)
+  const v6={index:'UPSTREAM',etf:'UPSTREAM'}
+  try{
+    const data=px.value,f=fin.value
+    if(data&&!data.stale&&data.asOf===log.asOf&&data.days?.at(-1)?.date===log.asOf&&data.days.length>=23){
+      const {indexAudit}=await import('../public/index-v6.js')
+      const {acceptRisk}=await import('../public/risk-v5.js')
+      if(book.risk)acceptRisk(book.risk)
+      if(!acceptSectors([...sectorBaseline,...(book.sectorUpdates||[])]))throw Error('SECTOR_ORDER')
+      const financials=f?.rows?.length&&!f.stale&&validDay(f.asOf)?f.rows:null
+      const r=indexAudit(buildTape(data.days),{financials})
+      if(r.date!==log.asOf||!(r.signal<r.fill&&r.fill<r.date)||!r.complete||r.complete>r.count)throw Error('INVALID_INDEX')
+      Object.assign(v6,{index:financials?'CHECKED':'PRICE_ONLY',signal:r.signal,fill:r.fill,complete:r.complete,count:r.count})
+      if(r.levels.k200)v6.k200=r.levels.k200
+    }else if(data)v6.index='DATE'
+  }catch{v6.index='INVALID'}
+  try{
+    const meta=etfMetadata(product.value,log.asOf)
+    v6.etf=meta.status
+    if(meta.count)v6.funds=meta.count
+  }catch{v6.etf='INVALID'}
+  const updated={...log,v6,finish:new Date(clock()).toISOString()}
+  if(validBook({...book,runs:[updated,...book.runs.slice(1)]}))Object.assign(log,updated)
+}
+
 async function run(){
   const {GITHUB_RUN_ID:id,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_RUN_ATTEMPT:attempt,GITHUB_EVENT_NAME:event,QP_SLOT=''}=process.env
   if(GITHUB_REPOSITORY!==repo||GITHUB_REF!=='refs/heads/main'||!['schedule','workflow_dispatch'].includes(event))throw Error('WRONG_REF')
@@ -203,7 +269,8 @@ async function run(){
   const remote=branchStore(),state=await remote.read(),book=structuredClone(state.book)
   if(book.runs.some(r=>r.id===id&&r.attempt===attempt))return
   let edition
-  await refresh(book,log,{profiles:collectSectorReleases,publish:async x=>{
+  const prices=oncePerRun(equityWindow),reports=oncePerRun(filings)
+  await refresh(book,log,{prices,reports,profiles:collectSectorReleases,publish:async x=>{
     assertCoverage(state.edition,x)
     if(x.checkedAt===state.edition.checkedAt){
       if(JSON.stringify(x)!==JSON.stringify(state.edition))throw Error('EDITION_CONFLICT')
@@ -212,6 +279,7 @@ async function run(){
     edition=x
     return true
   }})
+  try{await operationalAudit(book,log,{prices,reports})}catch{console.warn('Optional V6 audit unavailable')}
   const commit=await remote.write(state,book,edition)
   console.log({...log,commit})
   if(log.status==='failed')process.exitCode=1

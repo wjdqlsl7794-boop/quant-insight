@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1018">
+<title>QuantPort · ETF 비교</title>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/ui.css">
+<script src="/etf.js" type="module"></script>
+<link rel="stylesheet" href="/factors.css">
+<link rel="stylesheet" href="/research.css">
+<link rel="stylesheet" href="/intelligence.css">
+
+<link rel="stylesheet" href="/terminal.css">
+<script type="module" src="/terminal.js"></script>
+<link rel="stylesheet" href="/etf.css">
+</head>
+<body class="desk-lab">
+<svg xmlns="http://www.w3.org/2000/svg" hidden>
+<symbol id="reload" viewBox="0 0 24 24"><path d="M21 4v6h-6M20 10a8.5 8.5 0 1 0 0 5"/></symbol>
+<symbol id="star" viewBox="0 0 24 24"><path d="m12 2 3 6.3 7 1-5 4.9 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-4.9 7-1z"/></symbol>
+<symbol id="marketIcon" viewBox="0 0 24 24"><path d="M3 3v17h18M7 14l5-5 3.5 3.5L21 6M16 6h5v5"/></symbol>
+<symbol id="portfolioIcon" viewBox="0 0 24 24"><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2 12q10 5 20 0M12 13.5v3"/><rect x="2" y="7" width="20" height="14" rx="3"/></symbol>
+<symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7.7" r="4"/><path d="M4 21c0-8.5 16-8.5 16 0"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M20.9 13a9 9 0 1 1-10-10 7.5 7.5 0 0 0 10 10z"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.6 1.6m12.8 12.8L20 20M4 20l1.6-1.6M18.4 5.6 20 4"/></symbol>
+</svg>
+<header><div class="wrap top">
+  <a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">QuantPort</a>
+  <nav aria-label="화면 선택">
+    <a href="/#overview">홈</a>
+    <a href="/#market">시장</a>
+    <a href="/regime.html">국면</a>
+    <a href="/styles.html">스타일</a>
+    <a href="/indices.html">QP 지수</a>
+    <a href="/factors.html">팩터</a>
+    <a href="/sectors.html">섹터</a><a href="/stocks.html">종목</a>
+    <a href="/etf.html" aria-current="page">ETF</a>
+    <a href="/backtest.html">백테스트</a>
+    <a href="/lab.html">전략 연구실</a>
+    <a href="/#portfolio">포트폴리오</a>
+    <a href="/methodology.html">방법론</a>
+    <a href="/calendar.html">업데이트 일정</a>
+    <a href="/data.html" id="dataLink">데이터</a>
+  </nav>
+  <div class="topright">
+    <button id="theme" class="icon" aria-label="다크 모드" title="다크 모드"><svg><use href="#moon"/></svg></button>
+    <a id="mode" href="/admin"><svg aria-hidden="true"><use href="#user"/></svg>관리자</a>
+  </div>
+</div></header>
+<div class="cover">
+  <div class="wrap">
+    <div class="folio"><i aria-hidden="true"></i>Quantitative Research</div>
+    <div class="edition" lang="en">ETF Intelligence</div>
+    <div class="heading">
+  <div class="titleBlock"><h1>ETF 비교</h1><span id="progress" role="status">자료 확인 중</span></div>
+  <button id="refresh" aria-label="분석 새로고침" title="분석 새로고침"><svg aria-hidden="true"><use href="#reload"/></svg></button>
+</div>
+  </div>
+</div>
+<main class="wrap" id="etf">
+  <section id="etfBanner" aria-live="polite"></section>
+  <section class="termCard">
+    <div class="termHead"><h2>전략별 상품 탐색</h2><small id="etfCount"></small></div>
+    <div class="etfFilters">
+      <input type="search" id="etfFind" aria-label="상품명, 코드, 기초지수 검색" placeholder="상품명 · 코드 · 기초지수">
+      <select id="etfStyle" aria-label="전략 유형"></select>
+      <button id="etfReset">전체 보기</button>
+    </div>
+    <div id="etfRoute"></div>
+    <div id="etfList"></div>
+    <div class="etfActions"><p id="etfSelected" role="status"></p><button id="etfClear">선택 해제</button><a href="#etfCompare">비교 결과 ↓</a></div>
+  </section>
+  <section id="etfCompare" class="termCard"></section>
+  <div id="etfSeries"></div>
+  <details class="termCard"><summary>가격·NAV 산식과 조회 권한</summary>
+    <p>괴리율은 종가 ÷ NAV − 1입니다. 가격 수익률, NAV 등락률, 기초지수 수익률을 따로 계산합니다. 분배금 재투자와 분할의 완전한 검증 전까지 총수익률을 산출하지 않습니다. 거래 불가일과 가격 단절은 실현 경로에서 제외합니다.</p>
+    <p>금융위원회 시세는 영업일 다음 날 13시 이후 갱신될 수 있습니다. 이력·비용은 상품별 원문 기준입니다. 최근 상장 유지와 구성 종목은 투자 전 운용사 공시를 확인하세요.</p>
+    <p>매매일 기준 1주 5일, 1·3·6개월 21·63·126일, 1년 252일입니다. 국면별 분석은 전월 말과 당월 말 모두 관측한 동월 가격 수익률의 산술평균입니다. 월말 누락 시 계산하지 않습니다. 표준편차는 일간 표본 기준으로 √252를 곱하며 60개 미만은 연환산하지 않습니다. 최대낙폭은 기간 중 고점 대비 최저 하락률입니다. 공식 기초지수 추적오차는 분배 처리와 동일 지수 이력이 검증된 후에만 사용합니다.</p>
+    <button id="etfOwner">관리자 전용 KRX 시세 조회</button><p id="etfPrivateState" role="status"></p><div id="etfPrivate"></div>
+  </details>
+  <footer>상품 분류　QuantPort · 각 상품의 운용사 공시 연결　/　공개 시세　<a href="https://www.data.go.kr/data/15094806/openapi.do">금융위원회 증권상품시세정보</a> · 공공누리 제1유형　/　비교 지표　<a href="https://aikstockdata.com/downloads/history">한국주식데이터</a> · 금융위원회 공공데이터포털 · <a href="https://aikstockdata.com/licenses/aiksd-public-1.2.txt">비영리 이용 조건</a> · 한국은행 ECOS · OECD · FRED®</footer>
+</main></body></html>

@@ -43,8 +43,10 @@ const ratio=a=>{const s=vol(a);return s>1e-12?Math.sqrt(12)*avg(a)/s:null}
 export function summary(intervals,asset,bench,rf){
   // Missing return months bar that episode from path statistics. No stitching.
   const obs=[],dd=[]
+  let episodes=0
   for(const run of intervals){
     const a=run.rows.map(({month})=>asset.values.get(month))
+    if(a.some(valid))episodes++
     const d=drawdown(a)
     if(ok(d))dd.push(d)
     for(const [i,{month}] of run.rows.entries())if(valid(a[i]))obs.push({month,r:a[i],bm:bench.get(month),rf:rf.get(month)})
@@ -53,7 +55,7 @@ export function summary(intervals,asset,bench,rf){
   const b=zero?ret:obs.filter(o=>valid(o.bm)).map(o=>o.r-o.bm)
   const s=zero?ret:obs.filter(o=>valid(o.rf)).map(o=>o.r-o.rf)
   const all=n===intervals.reduce((n,g)=>n+g.rows.length,0),one=intervals.length===1&&all
-  return {n,mean:avg(ret),excess:zero?null:avg(b),nExcess:zero?0:b.length,nSharpe:s.length,
+  return {n,episodes,mean:avg(ret),excess:zero?null:avg(b),nExcess:zero?0:b.length,nSharpe:s.length,
     sharpe:ratio(s),ir:zero?null:ratio(b),worst:dd.length?Math.min(...dd):null,avgDD:avg(dd),paths:dd.length,
     total:one?growth(ret):null,activeTotal:one&&!zero&&b.length===n?growth(ret)-growth(obs.map(o=>o.bm)):null,
     hit:n?ret.filter(x=>x>0).length/n:null,

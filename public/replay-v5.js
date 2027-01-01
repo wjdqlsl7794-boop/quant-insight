@@ -1,18 +1,19 @@
 import {loadPrices,loadHistory} from './price-cache.js'
 import {buildTape} from './stock-engine.js'
 import {readRoute,routeLink} from './route-v5.js'
-import {definitions,financialCredit} from './definitions-v5.js'
+import {definitionsV6 as definitions,financialV6} from './screen-v6.js'
+import {financialCredit} from './definitions-v5.js'
 import {safe,percent,signed} from './terminal-chart.js'
 import {replay} from './replay-engine-v5.js'
 const target=document.querySelector('#v5Replay')
 const q=readRoute()
 if(q.factor&&location.search.includes('factor=')&&!location.search.includes('mode=')){
  const title=definitions[q.factor].name+' · '+(!q.sector||q.sector==='ALL'?'전체 업종':q.sector)
- const p={...q,w:q.w||'vw',cut:q.cut||'base'}
- const cuts={long10:'매수 10개',long20:'상위 20% 매수',top10:'매수·매도 각 10개',base:'상하위 20%',quintiles:'5분위 Q1 − Q5'}
+ const p={...q,scope:q.scope||(q.sector&&q.sector!=='ALL'?'sector':'market'),w:q.w||'vw',cut:q.cut||'base'}
+ const cuts={all:'전체 적격군 매수',top20:'상위 20개',top30:'상위 30개',top50:'상위 50개',bottom10:'하위 10개 매수',bottom20:'하위 20개 매수',long10:'매수 10개',long20:'상위 20% 매수',top10:'매수·매도 각 10개',base:'상하위 20%',quintiles:'5분위 Q1 − Q5'}
  target.innerHTML=`<div class="d5"><section class="d5panel"><div class="d5head"><div><small>SCREEN REPLAY　 /　조건 전달</small>
  <h2>${safe(title)}</h2></div><a href="${safe(routeLink('/stocks.html#v5-stock',p))}">종목 조건 변경 ↗</a></div>
- <p class="d5fine">${safe(p.date||'최근 종가')} · ${safe(p.market||'ALL')} · ${p.w==='ew'?'동일가중':'시총가중'} · ${cuts[p.cut]} · 신호일마다 재선정 → 다음 거래일 종가 체결 → 그 다음 거래일부터 손익. 국면은 사후 설명에만 사용합니다.</p>
+ <p class="d5fine">${safe(p.date||'최근 종가')} · ${safe(p.market||'ALL')} · ${p.w==='ew'?'동일가중':'시총가중'} · ${cuts[p.cut]} · ${p.scope==='sector'&&p.sector&&p.sector!=='ALL'?'업종 내 재선정':'시장 전체 순위 · 업종은 표시 조건이며 검증은 전체 바스켓'} · 신호일마다 재선정 → 다음 거래일 종가 체결 → 그 다음 거래일부터 손익. 국면은 사후 설명에만 사용합니다.</p>
  <form class="d5filters" style="margin:14px 0"><label>최근 <select name="days"><option value="5">5일</option><option value="1">1일</option><option value="8">8일</option></select></label>
  <label>재조정 <select name="cadence"><option value="1">매일</option><option value="5">5거래일</option></select></label>
  ${[['cost','편도 bp',5],['slip','슬리피지 bp',2],['loan','연 대차료 %',3]].map(([k,label,v])=>`<label>${label}<input name="${k}" type="number" required min="0" max="${k==='cost'?95:100}" step="0.1" value="${v}"></label>`).join('')}
@@ -25,7 +26,7 @@ if(q.factor&&location.search.includes('factor=')&&!location.search.includes('mod
   result.textContent='시점별 적격 종목과 체결 경로를 확인하고 있습니다.'
   try{
    const [prices,,f]=await Promise.all([loadPrices(),loadHistory(),fetch('/api/history?financials=1',{credentials:'omit',signal:AbortSignal.timeout(25000)}).then(r=>r.ok?r.json():null).catch(()=>null)])
-   if(['quality','value','growth','composite','investment','strength'].includes(q.factor)&&(!f?.rows||f.stale))throw Error('정정 공시 원장 확인 필요')
+   if(financialV6(q.factor)&&(!f?.rows||f.stale))throw Error('정정 공시 원장 확인 필요')
    const tape=buildTape(prices.days)
    const options={...p,financials:f?.rows||[]}
    const {summary:a,rows}=replay(tape,options,s)

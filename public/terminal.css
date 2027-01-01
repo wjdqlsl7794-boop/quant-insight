@@ -202,3 +202,15 @@ body button.qpSort::after{content:'↕';font-size:10px;color:var(--quiet)}
 body table thead th[aria-sort=descending] .qpSort:after{content:'↓';color:var(--accent)}
 body table thead th[aria-sort=ascending] .qpSort:after{content:'↑';color:var(--accent)}
 body .qpSort:focus-visible,body .qpSort:hover{outline:1px solid var(--accent);outline-offset:3px}
+#krHistory table[data-phase-grid] thead th .qpSort{display:inline-grid;grid-template-columns:auto auto;align-items:center;gap:2px 5px;text-align:right}
+#krHistory table[data-phase-grid] thead .qpSort br{display:none}
+#krHistory table[data-phase-grid] .qpSort .epBand{grid-area:2/1/3/3}
+#krHistory table[data-phase-grid] .qpSort:after{grid-area:1/2;font-size:12px}
+#krHistory table[data-phase-grid] th[aria-sort] .epPhase{border-bottom:2px solid currentColor}
+#researchScenario form{justify-content:flex-start;margin:16px 0}
+#researchScenario input{max-width:84px}
+#researchScenario .d5pair{margin-top:14px}
+#researchScenario .d5Scroll{max-height:315px}
+.d5 #d5Confirmation td:first-child,.d5 #d5Spread td:first-child,.d5 #d5Returns td:first-child,
+#sectors #secHeat td:first-child,#sectors #secValue td:first-child{position:sticky;left:0;background:var(--card);z-index:1}
+#sectors #secHeat th:first-child,.d5 #d5Confirmation th:first-child{left:0;z-index:4}

@@ -53,7 +53,7 @@ function summarize(stocks,date){
     median:(rates[Math.floor((n-1)/2)]+rates[Math.floor(n/2)])/2,dispersion:sd(rates),
     top2:share(2),top5:share(5),top10:share(10),ew:null,vw:null,allEW:mean(rates),
     matched:0,priorCapCoverage:null,contribution:null,exTop10:null,
-    ma20:null,ma60:null,ma200:null,high52:null,low52:null,universe52:null,high52Count:null,low52Count:null}
+    ma20:null,ma60:null,ma120:null,ma200:null,high52:null,low52:null,universe52:null,high52Count:null,low52Count:null}
 }
 function weighted(rows){
   const found=rows.filter(s=>finite(s.r))
@@ -171,7 +171,7 @@ export function marketSeries({snapshots,dates,kospi=[],summary,extremeHistory,pr
         if(old[key]!=null)metric[key]=old[key]
     }
     window.push(current)
-    for(const n of [20,60,200]){
+    for(const n of [20,60,120,200]){
       if(window.length>=n)movingAverage(window.slice(-n),metric,n)
       else if(old?.['ma'+n]!=null){
         metric['ma'+n]=old['ma'+n]
