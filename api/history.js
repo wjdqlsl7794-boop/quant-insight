@@ -1,5 +1,8 @@
 import {codeOK,stockHistory,filings,validDay,todayKst} from '../history-source.mjs'
 import {study} from '../public/study-snapshot.js'
+import {validRisk} from '../public/risk-v5.js'
+import {validSectors} from '../public/sector-map.js'
+import {releases as sectorBaseline} from '../public/sector-data.js'
 import {origin} from '../archive.mjs'
 export const journalURL=origin.replace('latest.json','research-v4.json')
 const phases=['Recovery','Expansion','Slowdown','Contraction']
@@ -17,8 +20,10 @@ export function validStudy(x){
 }
 export function validBook(x){
   try{
-    if(!x||JSON.stringify(x).length>700000||/"(?:stocks|holdings|password|api_key|credentials|token|headers|cookies|portfolio|session|__proto__)"\s*:/i.test(JSON.stringify(x)))return false
-    return x.schema===4&&Array.isArray(x.runs)&&x.runs.length<=360&&Array.isArray(x.revisions)&&
+    const data=JSON.stringify(x)
+    if(!x||Buffer.byteLength(data)>875000||/"(?:stocks|holdings|password|api_key|credentials|token|headers|cookies|portfolio|session|__proto__)"\s*:/i.test(data))return false
+    return x.schema===4&&(x.sectorUpdates===undefined||Array.isArray(x.sectorUpdates)&&validSectors([...sectorBaseline,...x.sectorUpdates]))&&
+      (!x.risk||validRisk(x.risk)&&x.risk.asOf<=todayKst())&&Array.isArray(x.runs)&&x.runs.length<=360&&Array.isArray(x.revisions)&&
       Array.isArray(x.releases)&&x.releases.every((r,i)=>validDay(r.month+'-01')&&validDay(r.released)&&
         r.released<=todayKst()&&r.released.slice(0,7)>r.month&&r.kind==='first_seen'&&phases.includes(r.raw)&&phases.includes(r.kalman)&&
         (!i||r.month>x.releases[i-1].month&&r.released>=x.releases[i-1].released))&&
@@ -31,7 +36,7 @@ export async function history(fetchImpl=fetch){
   if(!r.ok||Number(r.headers.get('content-length'))>900000)throw Error('NO_JOURNAL')
   const book=await r.json()
   if(!validBook(book))throw Error('INVALID_JOURNAL')
-  return {study:book.study||study,runs:book.runs,releases:book.releases,revisions:book.revisions}
+  return {...(book.sectorUpdates?.length?{sectorReleases:[...sectorBaseline,...book.sectorUpdates]}:{}),...(book.risk?{risk:book.risk}:{}),study:book.study||study,runs:book.runs,releases:book.releases,revisions:book.revisions}
 }
 export function historyHandler(get=stockHistory,financial=filings,ledger=history){
   const cache=new Map()
@@ -55,7 +60,8 @@ export function historyHandler(get=stockHistory,financial=filings,ledger=history
     }
     if(!(record.next>Date.now())){
       record.pending??=Promise.resolve().then(()=>fin?financial():code?get(code):ledger()).then(body=>{
-        if(record.last?.asOf>body.asOf)throw Error('STALE')
+        if(record.last?.asOf>body.asOf||body.sectorReleases&&!validSectors(body.sectorReleases)||
+          record.last?.sectorReleases&&JSON.stringify(body.sectorReleases?.slice(0,record.last.sectorReleases.length))!==JSON.stringify(record.last.sectorReleases))throw Error('STALE')
         record.last=body;record.next=Date.now()+(code||fin?1800000:120000);record.stale=false
       }).catch(()=>{record.next=Date.now()+60000;record.stale=true}).finally(()=>{record.pending=null})
       await record.pending
