@@ -10,7 +10,7 @@ const $=s=>document.querySelector(s)
 const finite=Number.isFinite
 const root=$('#lab')
 const labels={'MKT-RF':'시장 초과',SMB:'규모',HML:'가치',RMW:'수익성',CMA:'보수적 투자',MOM:'모멘텀'}
-let data=initial,local={},ff={},source='index',lag=1,metric='mean',w='vw',asset='momentum',event='current',pair='규모',busy=false
+let data=initial,local={},ff={},source='index',lag=0,metric='mean',w='vw',asset='momentum',event='current',pair='규모',busy=false
 const select=(name,list,current,label)=>'<select data-key="'+name+'" aria-label="'+label+'">'+Object.entries(list).map(([k,v])=>'<option value="'+safe(k)+'" '+(k===current?'selected':'')+'>'+safe(v)+'</option>').join('')+'</select>'
 const table=(heading,rows,title)=>'<div class="scroll reportGrid"><table aria-label="'+safe(title)+'"><thead><tr>'+heading.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
 const toggle=()=>buttons('weight',[['vw','시가총액가중'],['ew','동일가중']],w)
@@ -59,7 +59,7 @@ function matrixBody(p,series,last){
   const display=ranking.filter(k=>cols.some(c=>finite(c.stats[k][key])))
   const bench=source==='legs'?'시장 포트폴리오':source==='price'?'전체 시장':'코스피'
   const sheet=display.length?table(['전략 · '+stats[metric],...cols.map(c=>'<span class="'+(c.id===last.regime?'now':'')+'">'+phases[c.id]+' · '+c.n+'개월</span>')],display.map(k=>[safe(p.names[k]),...cols.map(c=>cell(c.stats[k]))]),'국면별 전략 성과'):'표본이 2개월 이상인 국면이 필요합니다.'
-  return '<div class="labRow">'+select('metric',stats,metric,'통계 선택')+buttons('lag',[[1,'다음 달'],[0,'같은 달']],lag)+'</div>'+summary+sheet+
+  return '<div class="labRow">'+select('metric',stats,metric,'통계 선택')+buttons('lag',[[0,'같은 달'],[1,'다음 달 · 사후']],lag)+'</div>'+summary+sheet+
     '<p class="labCaption">'+matched[0]+' ~ '+matched.at(-1)+' · 공통 '+matched.length+'개월 · '+(relative?bench+' 대비 월별 차이 · ':'')+'적중률은 양의 수익률 비중입니다. 표준오차는 월 표본 표준편차 ÷ √N으로 자기상관을 조정하지 않았습니다.</p>'
 }
 function explorer(p,series,last){
@@ -98,7 +98,7 @@ function draw(){
   const header='<div class="labRow labSources">'+select('source',available,source,'비교 자료')+(['price','legs','ff'].includes(source)?toggle():'')+'</div>'
   const footer='<p class="labCaption">'+safe(p.note)+' 월말 기준 최신 개정치로 계산한 사후 통계입니다. 발표 시점의 투자 가능 성과를 의미하지 않습니다.</p>'
   const info=near.nearest.map(x=>safe(x.month)).join(' · ')
-  root.innerHTML=panel('matrix','한국 국면별 성과',last.month+' · '+(phases[last.regime]||'경계')+' '+near.duration+'개월째',header+matrixBody(p,series,last)+footer+
+  root.innerHTML=panel('matrix','한국 국면별 성과 · 사후 분석',last.month+' · '+(phases[last.regime]||'경계')+' '+near.duration+'개월째',header+matrixBody(p,series,last)+footer+
      '<p class="labCaption">'+(info?'지수 수준과 전월차가 비슷했던 이전 국면　'+info+'　':'')+(!all.price?'종목별 스타일은 완결월이 부족해 일별 비교에서 제공합니다. ':'')+'보관 자료는 이 브라우저에 유효한 공통월이 있을 때만 선택할 수 있습니다.</p>')+
      panel('conditions','조건부 수익률',p.label,explorer(p,series,last))+
      (active?panel('pairs','팩터 페어 비교','QuantPort · 가격 기반',

@@ -1,0 +1,30 @@
+// KST wall-clock slots from port-refresh.yml. A run is not a publication receipt.
+export const slots=[
+  ['06:30','해외·거시 관측 확인','FRED · ECOS 사전 점검'],
+  ['07:00','아침 브리핑 · 국면 검증','규칙 기반 요약과 스타일·팩터 갱신'],
+  ['08:20','KRX 비공개 수집','월~토 · 관리자 전용'],
+  ['13:35','KRX 비공개 재조회','평일 · 관리자 전용'],
+  ['15:45','국내 종가 확인','공개 시세가 늦으면 이전 정상본 유지'],
+  ['16:15','누락 시세 재조회','시장·거시 자료 검증'],
+  ['17:00','스타일 · 팩터 재검증','공개 종목군과 지수 대조'],
+  ['18:00','마감 자료 확인','공급원별 기준일 점검'],
+  ['18:45','최종 재조회','정상본 게시 여부 확인']
+]
+export const kst=x=>Number.isFinite(+new Date(x))&&x!=null?new Date(+new Date(x)+32400000).toISOString().slice(0,16).replace('T',' '):''
+export function schedule(now){
+  const today=kst(now).slice(0,10),week=[],events=[]
+  for(let i=0;i<7;i++){
+    const day=new Date(Date.parse(today)+86400000*i),d=day.getUTCDay(),date=day.toISOString().slice(0,10)
+    const rows=slots.filter(([t])=>d>0&&(d<6||t==='08:20'))
+    week.push({date,day:'일월화수목금토'[d],count:rows.length})
+    for(const [time,name,note] of rows)events.push({when:date+' '+time,name,note})
+  }
+  return {week,today,next:events.find(e=>e.when>kst(now)),events}
+}
+const closures={
+  KR:{'2026-12-31':'연말 휴장','2027-01-01':'신정 휴장','2027-01-04':'10시 개장'},
+  US:{'2026-12-25':'성탄 휴장','2027-01-01':'신정 휴장','2027-01-18':'휴장'}
+}
+export function marketDay(date,market){
+  return closures[market]?.[date]||([0,6].includes(new Date(date).getUTCDay())?'주말':'평일 · 휴장 확인')
+}

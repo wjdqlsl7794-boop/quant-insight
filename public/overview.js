@@ -47,7 +47,7 @@ function draw(){
   const tick='<div class="overviewLine"><div><b>'+line+'</b><span>코스피·코스닥 '+q.n.toLocaleString()+'종목　·　'+safe(m.asOf)+' 종가'+(m.stale||data===initial||data.warning?'　·　지연 자료':'')+'</span></div>'+buttons('w',[['vw','시가총액가중'],['ew','동일가중']],weight)+'</div>'
   root.innerHTML=tick+summary(m)+'<div class="overviewGrid">'+
     panel('규모별 누적 수익률','/styles.html','스타일 분석','<div id="sizePlot"></div><div class="termFoot">'+styleName(weight)+' · 전일 시총 기준 3등분 · 종가 수익률 · 배당 제외</div>')+
-    panel('경기국면','/regime.html','국면 분석',regime(koreaModel(data.macro),'한국')+regime(data.macro.us,'미국')+'<a class="labJump" href="/lab.html">국면별 성과 비교 <b>전략 연구실 →</b></a>')+
+    panel('경기국면','/regime.html','국면 분석',regime(koreaModel(data.macro),'한국')+regime(data.macro.us,'미국')+'<a class="labJump" href="/regime.html#performance">국면별 성과 비교 <b>동월 분석 →</b></a>')+
     panel('스타일 상대강도','/styles.html','전체 순위',performance(m))+
     panel('팩터 롱숏','/factors.html','독립 분석',factors(m))+
     '</div><div class="deskRead"><a href="/#market">시장 브리핑과 종목 탐색 →</a><span>전일 대비 지표는 각 공급원의 최종 거래일을 기준으로 합니다.</span></div>'+

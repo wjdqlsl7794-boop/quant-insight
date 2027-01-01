@@ -1,0 +1,42 @@
+import {kst,schedule,marketDay} from './calendar-engine.js'
+import {safe} from './terminal-chart.js'
+const $=s=>document.querySelector(s)
+const card=(h,s,body)=>'<section class="guideCard"><h2>'+h+'</h2><p>'+s+'</p>'+body+'</section>'
+const table=(cols,rows)=>'<div class="guideScroll"><table><thead><tr>'+cols.map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+safe(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+const states={success:'실행 성공',failure:'실패',in_progress:'실행 중',queued:'대기',cancelled:'취소',skipped:'건너뜀',timed_out:'시간 초과',waiting:'승인 대기'}
+const market={STALE:'공급 지연',OK:'정상',UPSTREAM:'공급원 응답 오류',MISSING:'자료 누락'}
+const metric=(k,v,s)=>'<div><span>'+safe(k)+'</span><strong>'+safe(v)+'</strong><small>'+safe(s)+'</small></div>'
+function render(){
+  const now=new Date(),{next,today,week,events}=schedule(now),log=logs[0],runs=edition?.runs||[],pub=edition?.published
+  const same=pub&&log&&pub.id===log.id&&pub.checkedAt===log.checkedAt&&pub.asOf===log.asOf
+  const active=runs.filter(x=>['in_progress','queued','waiting'].includes(x.status))
+  $('#progress').textContent=kst(now)+' KST · '+(pending?'기록 조회 중':pub&&log?'실행 기록 조회':'일부 기록 확인 불가')
+  const work=events.filter(x=>x.when.startsWith(today))
+  $('#calendar').innerHTML='<div class="guideTiles">'+
+    metric('다음 예약 · KST',next.when.slice(5),next.name)+
+    metric('자동화 기록',active.length?active.length+'건 진행·대기':states[runs[0]?.status]||'기록 미확인',runs.length?'ID '+runs[0].id:'GitHub Actions')+
+    metric('공개 시세',pub?.asOf||'확인 중',same?'게시 기록 일치 · '+(market[log.market]||log.market):'게시 기록 대조 필요')+
+    metric('한국 국면',log?.krMonth||'확인 중',log?'관측원 '+log.sourceOk+' / '+log.sourceTotal+' 정상':'최근 정상본 조회')+'</div>'+
+    '<div class="guideWeek">'+week.map(({date,day,count})=>'<div><b>'+date.slice(5)+' '+day+'</b><span>한국　'+marketDay(date,'KR')+'</span><span>미국　'+marketDay(date,'US')+'</span><em>'+count+'회 예약</em></div>').join('')+'</div>'+
+    '<div class="guideSplit">'+card('오늘의 일정','거래소 현지 날짜 기준 · 예약은 휴장일에도 유지',work.length?work.map(({when,name,note})=>'<div class="guideTime '+(when===next.when?'upcoming':'')+'"><b>'+when.slice(-5)+'</b><div>'+name+'<small>'+note+'</small></div><span>'+(when===next.when?'다음':when>kst(now)?'예정':'시각 경과')+'</span></div>').join(''):'오늘은 예약이 없습니다.')+
+    '<div>'+card('실제 실행 이력','GitHub Actions · '+(active.length?'진행 또는 대기 '+active.length+'건':'조회 범위에서 진행 중인 작업 '+(runs.length?'없음':'확인 불가')),runs.length?table(['실행 시각 KST','구분','상태','실행 ID'],runs.map(r=>[kst(r.at).slice(5),r.event==='schedule'?'예약':r.event==='workflow_dispatch'?'수동':r.event,states[r.status]||r.status,r.id])):'실행 서버 응답 대기')+
+    card('최근 게시 대조',same?'공개본과 검증 기록의 ID·확인 시각·시세 기준일 일치':'각 기록을 별도로 확인하세요.',pub?table(['게시 슬롯','검증 시각 KST','시세 기준일'],[[pub.id,kst(pub.checkedAt),pub.asOf]]):'공개본 확인 불가')+'</div></div>'+
+    card('수집 품질과 지연 원인','실행 성공은 신규 자료 수신을 보장하지 않습니다. 공표 전에는 기존 확정 월을 유지합니다.',logs.length?table(['확인 KST','슬롯','시세','기준일','한국 / 미국','정상 공급원','관측 상태'],logs.slice(0,12).map(l=>[kst(l.checkedAt),l.id,market[l.market]||l.market,l.asOf,l.krMonth+' / '+l.usMonth,l.sourceOk+' / '+l.sourceTotal,l.errors?.map(([n,s])=>n+' '+(market[s]||s)).join(' · ')||'기록된 오류 없음'])):'수집 이력 확인 불가')+
+    card('운영 범위','한국·미국 월간 자료는 공표 후 검증합니다. 종목 상하위 10개는 화면을 열 때 공개 가격에서 다시 계산합니다.',table(['주기','업무','실행 구분'],[['평일','거시 자료와 한국·미국 국면 확인, 공개 시장 집계','예약 · 규칙 기반'],['주간','스타일 순환과 전략 리밸런싱 검토','연구자 점검'],['월간','새 공통 관측월 및 구간별 성과','자료 반영 후 화면 계산'],['분기','DART 공시 시점·재무 원본 대조','추가 검증 필요'],['주간 예정','FnGuide 컨센서스','권한 확인 후 내부 환경 한정']])+
+    '<p>확인된 휴장·개장 변경일과 주말을 표시합니다. 그 외 평일은 거래소 공지를 확인하세요. <a href="https://kind.krx.co.kr/external/2026/12/17/000119/20261216003059/99303.htm">KRX 공지</a> · <a href="https://www.nyse.com/trade/hours-calendars">NYSE 일정</a></p>')
+}
+let pending=false,edition,logs=[]
+async function load(){
+  if(pending)return
+  pending=true
+  render()
+  const get=url=>fetch(url,{cache:'no-store',signal:AbortSignal.timeout(30000)}).then(r=>r.ok?r.json():null).catch(()=>null)
+  const [e,d]=await Promise.all([get('/api/edition?runs=1'),get('/api/research')])
+  pending=false
+  edition=e
+  logs=d?.logs||[]
+  render()
+}
+$('#refresh').onclick=load
+load()
+setInterval(()=>{if(!document.hidden)load()},120000)
