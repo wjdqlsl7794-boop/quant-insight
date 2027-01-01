@@ -48,6 +48,8 @@ function quotes(rows, market, day, key, historical = false) {
   }
   if (!Array.isArray(rows) || rows.length > 5000) fail('UPSTREAM', 'ROWS')
   const byCode = new Map()
+  const seen = new Set()
+  let quarantined = 0
   let benchmark = null
   for (const row of rows) {
     if (row?.BAS_DD !== day) fail('UPSTREAM', 'DATE')
@@ -55,11 +57,22 @@ function quotes(rows, market, day, key, historical = false) {
     const normalized = name.replaceAll(/\s/g, '').toUpperCase()
     const code = etf ? label(row.ISU_CD, 'CODE') : market + ':' + normalized
     if (etf && !/^(?:[0-9A-Z]{6}|KR[0-9A-Z]{10})$/.test(code)) fail('UPSTREAM', 'CODE')
-    if (byCode.has(code)) fail('UPSTREAM', 'DUPLICATE')
+    if (seen.has(code)) fail('UPSTREAM', 'DUPLICATE')
+    seen.add(code)
     const close = num(etf ? row.TDD_CLSPRC : row.CLSPRC_IDX, 0, 'CLOSE')
     // Missing prices are never converted to zeros or carried forward.
     if (!close) continue
-    const underlying = etf && row.IDX_IND_NM && row.IDX_IND_NM !== '-' ? label(row.IDX_IND_NM, 'UNDERLYING') : null
+    // Reject that instrument, never echo the rejected label or infer its style.
+    // Strict date, duplicate, price and identity checks still apply to the feed.
+    let underlying = null
+    if (etf && row.IDX_IND_NM && row.IDX_IND_NM !== '-') {
+      try { underlying = label(row.IDX_IND_NM, 'UNDERLYING') }
+      catch (e) {
+        if (e?.[stage] !== 'UNDERLYING') throw e
+        quarantined++
+        continue
+      }
+    }
     const item = {
       market, code, name, style: styleName(name, underlying), close,
     }
@@ -84,8 +97,9 @@ function quotes(rows, market, day, key, historical = false) {
     }
     byCode.set(code, item)
   }
+  if (quarantined && !byCode.size) fail('UPSTREAM', 'UNDERLYING')
   if (rows.length && (!byCode.size || (market === 'KOSPI' && !benchmark))) fail('UPSTREAM', 'NO_CLOSE')
-  return { byCode, benchmark }
+  return { byCode, benchmark, quarantined }
 }
 
 async function readQuotes(fetchImpl, key, market, asOf, deadline, historical = false) {
@@ -161,7 +175,9 @@ export function styleFeed({ env = process.env, fetchImpl = globalThis.fetch, clo
       try {
         if (deadline.aborted) fail('UPSTREAM', 'DEADLINE')
         if (++calls > 32 || ++used > 128) fail('UPSTREAM', 'BUDGET')
-        return await readQuotes(fetchImpl, key, market, asOf, deadline)
+        const result = await readQuotes(fetchImpl, key, market, asOf, deadline)
+        if (result.quarantined) log('style_quarantine', 'ETF', 'UNDERLYING', asOf, result.quarantined)
+        return result
       } catch (e) {
         if (reason(e) === 'AUTH') denied.add(market)
         else if (market === 'ETF' && reason(e) === 'UPSTREAM') {
@@ -214,6 +230,12 @@ export function styleFeed({ env = process.env, fetchImpl = globalThis.fetch, clo
       })
       const full = next.items.filter(row => TERMS.every(t => Number.isFinite(row.returns[t]))).length
       log('style_snapshot', next.asOf, ...counts, 'full=' + full)
+      const funds = next.items.filter(row => row.kind === 'etf')
+      if (funds.length) {
+        const complete = key => funds.filter(row => TERMS.every(term => Number.isFinite(row[key][term]))).length
+        log('style_etf_coverage', next.asOf, 'close=' + funds.length, 'nav=' + funds.filter(row => row.nav > 0).length,
+          'priceFull=' + complete('returns'), 'navFull=' + complete('navReturns'))
+      }
     } catch (e) {
       error = reason(e)
       if (error === 'AUTH') snapshot = undefined
