@@ -167,11 +167,11 @@ function validate(rows,start,end,low,high,monthly=false) {
   requireValid(out.length,'EMPTY')
   return out.sort(byDate)
 }
-async function read(fetchImpl,url,accept='application/json') {
-  const response=await fetchImpl(url,{headers:{Accept:accept},redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(8500)})
+async function read(fetchImpl,url,accept='application/json',timeout=8500) {
+  const response=await fetchImpl(url,{headers:{Accept:accept},redirect:'error',cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(timeout)})
   requireValid(response.status!==429,'LIMIT')
   requireValid(![401,403].includes(response.status),'AUTH')
-  requireValid(response.ok&&!response.redirected,'UPSTREAM')
+  if(!response.ok||response.redirected) throw Object.assign(new Error('UPSTREAM'),{code:'UPSTREAM',http:response.status})
   requireValid(Number(response.headers?.get('content-length')??0)<4500000)
   const body=await response.text()
   requireValid(body.length<4500000)
@@ -233,18 +233,46 @@ async function loadEcos(fetchImpl,env,id,end) {
   const key=env.ECOS_API_KEY?.trim()||env.BOK_API_KEY?.trim()
   requireValid(key,'KEY_REQUIRED')
   requireValid(/^[a-z0-9]+$/i.test(key)&&!/^sample$/i.test(key),'AUTH')
+  // Each daily window covers at most 24 calendar months. Query backward so
+  // early January never starts with an empty holiday-only range.
+  const isIndex=id==='ECOS_SEMI'
+  const first=isIndex?'2016-01':'2016-01-01',parts=[]
+  let retries=1
+  for(let until=end;until>=first;) {
+    const from=shift(monthOf(until),-23)+'-01'
+    const start=isIndex||from<first?first:from
+    try {
+      parts.push(await ecosPage(fetchImpl,key,id,start,until))
+    } catch(error) {
+      // Never retry credentials, quotas, empty results or invalid payloads.
+      const transient=error?.name==='TimeoutError'||error?.name==='TypeError'||error?.http>=500
+      if(!transient||!retries) throw error
+      retries--
+      await new Promise(resolve=>setTimeout(resolve,250))
+      parts.push(await ecosPage(fetchImpl,key,id,start,until))
+    }
+    if(start===first) break
+    until=iso(Date.parse(start)-DAY)
+  }
+  return parts.reverse().flat()
+}
+async function ecosPage(fetchImpl,key,id,start,end) {
   const [table,code,,pattern,low,high]=ecos[id]
   const isIndex=id==='ECOS_SEMI'
-  const start=isIndex?'2016-01':'2016-01-01'
-  const response=await read(fetchImpl,[ecosPath,key,'json','kr',1,10000,table,isIndex?'M':'D',start.replaceAll('-',''),end.replaceAll('-',''),code].join('/'))
+  const path=[ecosPath,key,'json','kr',1,750,table,isIndex?'M':'D',start.replaceAll('-',''),end.replaceAll('-',''),code]
+  const response=await read(fetchImpl,path.join('/'),'application/json',10500)
   const err=response?.RESULT?.CODE
-  if(err) requireValid(err==='INFO-000',({'INFO-100':'AUTH','INFO-200':'EMPTY','ERROR-602':'LIMIT'})[err]||'UPSTREAM')
+  if(err&&err!=='INFO-000'){
+    const status=({'INFO-100':'AUTH','INFO-200':'EMPTY','ERROR-602':'LIMIT'})[err]||'UPSTREAM'
+    throw Object.assign(new Error(status),{code:status,serviceCode:err})
+  }
   const rows=response?.StatisticSearch?.row
   requireValid(Array.isArray(rows)&&Number(response.StatisticSearch.list_total_count)===rows.length)
   return validate(rows.map(r=>{
-    requireValid(r.STAT_CODE===table&&r.ITEM_CODE1===code&&pattern.test(String(r.ITEM_NAME1).replaceAll(/\s/g,'')))
+    requireValid(r?.STAT_CODE===table&&r.ITEM_CODE1===code&&typeof r.UNIT_NAME==='string'&&
+      typeof r.TIME==='string'&&pattern.test(String(r.ITEM_NAME1).replaceAll(/\s/g,'')))
     if(isIndex) {
-      requireValid(/^\d{6}$/.test(r.TIME)&&r.STAT_NAME.includes('수출금액지수')&&r.UNIT_NAME.trim()==='2020=100')
+      requireValid(/^\d{6}$/.test(r.TIME)&&String(r.STAT_NAME).includes('수출금액지수')&&r.UNIT_NAME.trim()==='2020=100')
       return {date:r.TIME.slice(0,4)+'-'+r.TIME.slice(4),value:r.DATA_VALUE}
     }
     requireValid(/^\d{8}$/.test(r.TIME))
@@ -383,14 +411,19 @@ export async function collectMacro({env=process.env,now=new Date(),fetchImpl=glo
   const jobs=[],providers=[],data={}
   function job(info,run) {
     jobs.push(async()=>{
-      let points=[],status='OK'
+      let points=[],status='OK',diagnostic
       try {points=await run()} catch(err) {
         status=['KEY_REQUIRED','AUTH','INVALID','EMPTY','LIMIT'].includes(err?.code)?err.code:'UPSTREAM'
+        // Only whitelisted status labels. Provider URLs and messages can contain keys.
+        if(err?.name==='TimeoutError')diagnostic='TIMEOUT'
+        else if(Number.isInteger(err?.http)&&err.http>=400&&err.http<=599) diagnostic='HTTP_'+err.http
+        else if(typeof err?.serviceCode==='string'&&/^(INFO|ERROR)-[0-9]{3}$/.test(err.serviceCode))diagnostic=err.serviceCode
+        else if(err?.name==='TypeError')diagnostic='REQUEST_FAILED'
       }
       const asOf=points.at(-1)?.date??null
       const prior=previous?.providers?.find(p=>p.id===info.id)
       if(asOf && (asOf.length===7?asOf<shift(cutoff,-2):Date.parse(today)-Date.parse(asOf)>(info.frequency==='W'?16:7)*DAY)) status='STALE'
-      providers.push({...info,asOf,status,coverage:points.length,from:points[0]?.date??null,
+      providers.push({...info,asOf,status,...(diagnostic?{diagnostic}:{}),coverage:points.length,from:points[0]?.date??null,
         checkedAt:at,lastSuccessAt:asOf?at:prior?.lastSuccessAt??null})
       data[info.id]=points
     })

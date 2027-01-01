@@ -49,12 +49,19 @@ export function validateArchive(x,now=new Date()){
   }catch{return false}
 }
 export async function remoteArchive(fetchImpl=fetch,now=new Date()){
-  try{
-    const response=await fetchImpl(origin,{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(4700)})
-    if(!response.ok||Number(response.headers.get('content-length'))>1000000)return null
-    const x=await response.json()
-    if(validateArchive(x,now)&&JSON.stringify(x)===JSON.stringify(forLedger(x)))return x
-  }catch{}
+  // An empty or slow edge cache must not discard the previous successful publication.
+  const api='https://api.github.com/repos/wjdqlsl7794-boop/quant-insight/contents/latest.json?ref=port-observations'
+  for(const url of [origin,api]){
+    try{
+      const response=await fetchImpl(url,{redirect:'error',credentials:'omit',cache:'no-store',
+        headers:{Accept:url===api?'application/vnd.github.raw+json':'application/json'},signal:AbortSignal.timeout(8000)})
+      if(!response.ok)continue
+      if(Number(response.headers.get('content-length'))>1000000)return null
+      const x=await response.json()
+      if(validateArchive(x,now)&&JSON.stringify(x)===JSON.stringify(forLedger(x)))return x
+      return null
+    }catch{}
+  }
   return null
 }
 
