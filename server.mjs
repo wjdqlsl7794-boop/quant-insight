@@ -8,7 +8,8 @@ import {collectPulse} from './public-macro.mjs'
 import {styleFeed,styleHistory} from './style-feed.mjs'
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
-import {createHmac, timingSafeEqual} from 'node:crypto'
+import {privateWeb} from './private-web10.mjs'
+import {randomBytes, timingSafeEqual} from 'node:crypto'
 import {loadMarket} from './feed.mjs'
 import {marketStore} from './market-store.mjs'
 import {benchmarkApi} from './benchmark-status.mjs'
@@ -22,7 +23,7 @@ const publicFiles = new Map([
   ...['replay-v5', 'definitions-v5', 'replay-engine-v5', 'sector-map', 'risk-snapshot', 'sectors', 'confirmation-v5', 'sector-data', 'screen-v5', 'risk-v5', 'fundamental-v5', 'sector-engine', 'financial-snapshot', 'sort-v5', 'desk-v5', 'route-v5'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ['/sectors.html',['sectors.html','text/html']],['/sectors.css',['sectors.css','text/css']],['/desk-v5.css',['desk-v5.css','text/css']],
   ...['stocks','backtest','methodology','calendar'].map(id=>['/'+id+'.html',[id+'.html','text/html']]),
-  ...['stocks','stock-engine','backtest','backtest-engine','methodology','calendar','calendar-engine','price-cache','study-snapshot','study-view','long-history','kalman','kalman-view','episodes','episode-math'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
+  ...['stocks','stock-engine','backtest','backtest-engine','factor-lab10','factor-lab10-view','methodology','calendar','calendar-engine','price-cache','study-snapshot','study-view','long-history','kalman','kalman-view','episodes','episode-math'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ...['stocks','backtest','guide','kalman','episodes','board-v8'].map(id=>['/'+id+'.css',[id+'.css','text/css']]),
   ['/lab.html',['lab.html','text/html']],['/terminal.css',['terminal.css','text/css']],
   ...['terminal','overview','lab','lab-math','kr-model','index-strategies','terminal-chart','intelligence','macro-desk','initial-edition','style-math','style-lab'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
@@ -44,24 +45,36 @@ const safeEqual = (a, b) => {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 const sessionAge = 12 * 3600
-const sign = (password, expires) => createHmac('sha256', password).update('port-session-v1/' + expires).digest('hex')
-function valid(cookie, password) {
-  const m = /(?:^|;\s*)port_sid=(\d{13})\.([a-f0-9]{64})(?:;|$)/.exec(cookie || '')
-  return m && Number(m[1]) > Date.now() && safeEqual(sign(password, m[1]), m[2])
+// One Render process. A revoked cookie is unusable immediately, even if copied.
+// A restart signs out all browsers. Neither passwords nor IDs are logged or persisted.
+function adminSessions(clock){
+  const active=new Map()
+  const current=id=>(active.get(id)??0)>clock()
+  const read=cookie=>/(?:^|;\s*)port_sid=([a-f0-9]{64})(?:;|$)/.exec(cookie||'')?.[1]
+  function renew(previous){
+    active.delete(previous)
+    const now=clock()
+    for(const [id,end] of active)if(end<=now)active.delete(id)
+    if(active.size>=128)active.delete(active.keys().next().value)
+    const id=randomBytes(32).toString('hex')
+    active.set(id,now+sessionAge*1000)
+    return id
+  }
+  return {read,current,renew,revoke:id=>active.delete(id),remaining:id=>Math.max(0,(active.get(id)??0)-clock())}
 }
-function session(password, secure) {
-  const expires = Date.now() + sessionAge * 1000
-  const val = password ? expires + '.' + sign(password, expires) : ''
-  return 'port_sid=' + val + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (password ? sessionAge : 0) + (secure ? '; Secure' : '')
+function session(id,secure) {
+  return 'port_sid='+id+'; HttpOnly; SameSite=Strict; Path=/; Max-Age='+(id?sessionAge:0)+(secure?'; Secure':'')
 }
 export async function app(options={}) {
   const {general:env,benchmark:benchmarkEnv} = serviceEnvironments(options.env ?? process.env)
   const {load = now => loadMarket({env,now}), publicFeed=openFeed(), research=pipeline({env,feed:publicFeed}),
     insights=insightsStore({env}), styles=styleFeed({env,log:console.info}), history=styleHistory({env})} = options
   const pass = env.PORT_PASSWORD || ''
+  const clock=options.sessionClock??Date.now
+  const sessions=adminSessions(clock)
   const etfs=etfFeed({env})
   const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
-  const loginReady = pass.trim().length >= 16 && pass.trim() !== benchmarkEnv.BENCHMARK_FSC_CONTROL_KEY?.trim() && !['KRX_API_KEY','DATA_GO_KR_KEY','CUSTOMS_API_KEY','FRED_API_KEY',
+  const loginReady = pass.trim().length >= 16 && pass.trim() !== benchmarkEnv.BENCHMARK_FSC_CONTROL_KEY?.trim() && !['BENCHMARK_SERVICE_TOKEN','FINANCE_API_KEY','KRX_API_KEY','DATA_GO_KR_KEY','CUSTOMS_API_KEY','FRED_API_KEY',
     'ECOS_API_KEY','BOK_API_KEY','DART_API_KEY','OPEN_DART_API_KEY','OPENDART_API_KEY'].some(name=>pass.trim()===env[name]?.trim())
   const store = await marketStore({load, directory: env.DATA_DIR})
   const benchmark = benchmarkApi(() => store.peek())
@@ -140,6 +153,13 @@ export async function app(options={}) {
         return json(200,{...snapshot,warning:error || null})
       }
       if (!['/api/market','/api/refresh','/api/styles','/api/style-history'].includes(path)) return json(404,{error:'NOT_FOUND'})
+      if(path!=='/api/refresh'){
+        res.setHeader('CDN-Cache-Control','no-store')
+        res.setHeader('Vercel-CDN-Cache-Control','no-store')
+        res.setHeader('Cross-Origin-Resource-Policy','same-origin')
+        res.setHeader('Vary','Cookie')
+        if(headers['sec-fetch-site']&&!['same-origin','none'].includes(headers['sec-fetch-site']))return json(403,{error:'FORBIDDEN'})
+      }
       if (!feedReady) return json(503,{error:'SETUP'})
       if (path === '/api/refresh' && method === 'GET') {
         if (import.meta.main) void insights.warm()
@@ -150,10 +170,20 @@ export async function app(options={}) {
         return json(200,{ok:true,source,asOf,fetchedAt,count:stocks.length})
       }
       if (!loginReady) return json(503,{error:'ACCESS_SETUP'})
+      let sid=sessions.read(headers.cookie)
+      const loginRequired=()=>json(401,{error:'LOGIN'})
+      if(path==='/api/market'&&searchParams.has('view')){
+        if(method!=='GET')return json(405,{error:'METHOD'})
+        if(!sessions.current(sid))return loginRequired()
+        if(searchParams.size!==1||searchParams.get('view')!=='research')return json(400,{error:'VIEW'})
+        const result=await privateWeb({directory:env.DATA_DIR,market:store.peek(),clock})
+        return sessions.current(sid)?json(200,{...result,sessionTTL:sessions.remaining(sid)}):loginRequired()
+      }
       if (path === '/api/styles' || path === '/api/style-history') {
         if (method !== 'GET') return json(405,{error:'METHOD'})
-        if (!valid(headers.cookie, pass)) return json(401,{error:'LOGIN'})
+        if(!sessions.current(sid))return loginRequired()
         const {snapshot,error}=await (path==='/api/style-history'?history:styles).get()
+        if(!sessions.current(sid))return loginRequired()
         return snapshot ? json(200,{...snapshot,warning:error||null}) : json(503,{error:error||'UPSTREAM'})
       }
       if (path !== '/api/market' || !['GET','POST','DELETE'].includes(method)) return json(405,{error:'METHOD'})
@@ -161,10 +191,10 @@ export async function app(options={}) {
           headers['sec-fetch-site'] === 'cross-site')) return json(403,{error:'FORBIDDEN'})
       const secure = !!(env.RENDER || env.NODE_ENV === 'production' || headers['x-forwarded-proto'] === 'https')
       if (method === 'DELETE') {
+        sessions.revoke(sid)
         res.setHeader('Set-Cookie',session('', secure))
         return json(200,{ok:true})
       }
-      let authorized = valid(headers.cookie, pass)
       let manual = false
       if (method === 'POST') {
         let raw = ''
@@ -185,17 +215,18 @@ export async function app(options={}) {
             failures.set(client, tries)
             return json(401,{error:'PASSWORD'})
           }
-          authorized = true
+          sid=sessions.renew(sid)
           failures.delete(client)
-          res.setHeader('Set-Cookie',session(pass,secure))
+          res.setHeader('Set-Cookie',session(sid,secure))
         }
         manual = payload?.refresh === true
       }
-      if (!authorized) return json(401,{error:'LOGIN'})
+      if(!sessions.current(sid))return loginRequired()
       const {error, snapshot, checkedAt} = await store.get(manual)
+      if(!sessions.current(sid))return loginRequired()
       if (!snapshot) return json(503,{error:error || 'UPSTREAM'})
       const {populationControl, ...view} = snapshot
-      return json(200,{...view, warning:error || null, checkedAt})
+      return json(200,{...view, warning:error || null, checkedAt, sessionTTL:sessions.remaining(sid)})
     } catch {
       if (!res.headersSent) json(500,{error:'SERVER'})
       else res.end()
