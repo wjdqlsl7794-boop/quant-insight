@@ -4,7 +4,7 @@ const KRX = 'https://data-dbg.krx.co.kr/svc/apis/sto/';
 const FSC = 'https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V3/getStockPriceInfo_V3';
 const ENDPOINT = { KOSPI: 'stk_bydd_trd', KOSDAQ: 'ksq_bydd_trd' };
 // Conservative lower bounds catch truncated but syntactically valid full-market files.
-const MIN_ROWS = { KOSPI: 700, KOSDAQ: 1300 };
+export const MIN_ROWS = { KOSPI: 700, KOSDAQ: 1300 };
 
 function failure(code = 'UPSTREAM') {
   return Object.assign(new Error(code), { code });
@@ -28,7 +28,7 @@ async function readJSON(fetchImpl, url, headers = {}) {
       const kind = /unauthorized\s+key/i.test(reason) ? 'KEY' :
         /unauthorized\s+api\s+call/i.test(reason) ? 'PERMISSION' :
         /^\s*</.test(reason) ? 'HTML' : 'OTHER';
-      console.warn('krx_denied', url.includes('stk_bydd_trd') ? 'KOSPI' : 'KOSDAQ', response.status, kind);
+      console.warn('krx_denied', new URL(url).pathname.endsWith('/ksq_bydd_trd') ? 'KOSDAQ' : 'KOSPI', response.status, kind);
     }
     throw failure('AUTH');
   }
@@ -68,18 +68,24 @@ function quote(row, source, day, market, key) {
   };
 }
 
+export async function readKrxRows(fetchImpl, key, day, endpoint, {fullTable = false} = {}) {
+  if (!Object.values(ENDPOINT).includes(endpoint) && endpoint !== 'stk_isu_base_info') throw failure('SETUP');
+  if (!/^\d{8}$/.test(day)) throw failure('SETUP');
+  const url = KRX + endpoint + '?basDd=' + day;
+  const data = await readJSON(fetchImpl, url, { AUTH_KEY: key });
+  if (['401', '403'].includes(String(data?.respCode))) throw failure('AUTH');
+  if (!Array.isArray(data?.OutBlock_1)) throw failure('SCHEMA');
+  // KRX full-table stock statistics expose one OutBlock_1, with basDd as the selector.
+  // Reject a new pagination or partial-response envelope instead of consuming its first page.
+  if (fullTable && Object.keys(data).some(k => !['OutBlock_1','respCode','respMsg'].includes(k))) throw failure('SCHEMA');
+  if (fullTable && data.respCode != null && !['0','00','0000','200'].includes(String(data.respCode))) throw failure('SCHEMA');
+  return data.OutBlock_1;
+}
+
 async function fromKrx(fetchImpl, key, day, markets) {
   const stocks = [];
   for (const market of markets) {
-    const url = KRX + ENDPOINT[market] + '?basDd=' + day;
-    const data = await readJSON(fetchImpl, url, { AUTH_KEY: key });
-    if (['401', '403'].includes(String(data.respCode))) {
-      console.warn('krx_denied', market, Number(data.respCode),
-        /unauthorized\s+key/i.test(data.respMsg) ? 'KEY' : /unauthorized\s+api\s+call/i.test(data.respMsg) ? 'PERMISSION' : 'OTHER');
-      throw failure('AUTH');
-    }
-    const rows = data.OutBlock_1;
-    if (!Array.isArray(rows)) throw failure('SCHEMA');
+    const rows = await readKrxRows(fetchImpl, key, day, ENDPOINT[market]);
     if (!rows.length) return [];
     for (const row of rows) {
       if (row.MKT_NM !== market) throw failure('MARKET_' + market);
