@@ -54,7 +54,7 @@ export function drilldown(root,source,pair,w,n){
       bar.style.background=v<0?'var(--down)':'var(--up)'
       track.append(bar)
       box.append(node('b',pct(v),tint(v)),track,node('strong','Q'+(i+1)+' '+text),
-        node('small',num(count)?count.toLocaleString('ko-KR')+'종목':'—'))
+        node('small',num(count)?count.toLocaleString('ko-KR')+'종목' :'집계 전'))
       bars.append(box)
     })
     const reverse=['SMB','CMA'].includes(key)

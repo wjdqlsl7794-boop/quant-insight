@@ -62,7 +62,7 @@ function breadth(series,port) {
     return color+' '+start+'% '+end+'%'
   })
   const fill=total?'conic-gradient('+segments.join(',')+')':'var(--rule)'
-  const ratio=total?(100*series[0][2]/total).toFixed(1)+'%':'—'
+  const ratio=total?(100*series[0][2]/total).toFixed(1)+'%':'집계 전'
   const label=port?'주식 비중':'상승 비율'
   return `<div class="breadth" style="background:${fill}"><div><span>${label}</span><b>${ratio}</b></div></div>`
 }
@@ -72,13 +72,13 @@ function summary(rows) {
   const series=port ? [['주식',total/10+'%',total,'var(--accent)'],['현금',(1000-total)/10+'%',1000-total,'var(--neutral)']] :
     [['상승',n(up),up,'var(--up)'],['보합',n(flat),flat,'var(--neutral)'],['하락',n(down),down,'var(--down)']]
   const title=port?'일간 수익률 추정':(view==='watch'?'관심 종목':market==='ALL'?'전체 시장':market)+' 거래대금'
-  const metric=port?(pnl===null||!total?'—':signed(pnl)):(!rows.length?'—':won(value).replace(/조|억/,u=>'<i>'+u+' 원</i>'))
+  const metric=port?(pnl===null||!total?(total?'시세 확인':'미편입'):signed(pnl)):(!rows.length?'종목 없음':won(value).replace(/조|억/,u=>'<i>'+u+' 원</i>'))
   const sub=port ? (missing?`시세 누락 ${missing}종목 · 계산 보류`:`편입 <b>${rows.length}종목</b> · 전일 비중 가정`):
-    `시가총액 <b>${rows.length?won(cap)+' 원':'—'}</b>`
+    `시가총액 <b>${rows.length?won(cap)+' 원':'집계 전'}</b>`
   $('#stats').innerHTML=`<div class="marketFacts"><h2 class="label">${title}</h2><div class="metric">${metric}</div><div class="subline">${sub}</div></div>
     ${breadth(series,port)}
     <div class="legend">${series.map(([label,val,,c])=>`<div><em style="background:${c}"></em>${label}<b>${val}</b></div>`).join('')}</div>`
-  $('#median').innerHTML='중앙값 <b class="'+color(median)+'">'+(median===null?'—':signed(median))+'</b>'
+  $('#median').innerHTML='중앙값 <b class="'+color(median)+'">'+(median===null?'집계 전':signed(median))+'</b>'
   const bars=$('#bars')
   if(!rows.length) {bars.innerHTML='<p>표시할 등락률이 없습니다.</p>'; return}
   const palette=['#234e9e','#3966bb','#547fc8','#7d9fda','var(--neutral)','#efa1a8','#e47783','#d95162','#bb354a']
@@ -155,7 +155,7 @@ function syncTheme(dark) {
   $('#theme').setAttribute('aria-label',$('#theme').title)
   $('meta[name="theme-color"]').content=dark?'#0e151e':'#f5f7f9'
 }
-try {syncTheme(localStorage.getItem('quantport.theme')==='dark')} catch {syncTheme(false)}
+try {syncTheme(localStorage.getItem('quantport.theme')!=='light')} catch {syncTheme(true)}
 $('#theme').onclick=()=>{
   syncTheme(document.documentElement.dataset.theme!=='dark')
   try {localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)} catch {}
@@ -286,15 +286,17 @@ function render() {
 }
 function reset() {
   view=Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'market'
-  document.body.dataset.view=view
-  $('#qpHome').hidden=view!=='market'||!publicView
+  const overview=publicView&&(!location.hash||location.hash==='#overview')
+  document.body.dataset.view=overview?'overview':view
+  $('#overviewDesk').hidden=!overview
+  $('#qpHome').hidden=overview||view!=='market'||!publicView
   $('#qpExplore').hidden=view==='portfolio'
   $('#explorer').textContent=view==='watch'?'관심 종목':'종목 탐색'
-  $('#title').textContent=admin&&view==='market'?'관리자 시장 현황':pages[view]
-  $('.edition').textContent={market:'Market Intelligence',portfolio:'Portfolio Review',watch:'Watchlist'}[view]
-  document.title='QuantPort · '+pages[view]
+  $('#title').textContent=overview?'오늘의 시장':admin&&view==='market'?'관리자 시장 현황':pages[view]
+  $('.edition').textContent=overview?'Overview':{market:'Market Intelligence',portfolio:'Portfolio Review',watch:'Watchlist'}[view]
+  document.title='QuantPort · '+(overview?'대시보드':pages[view])
   for (const link of all('nav a')) {
-    if(link.hash==='#'+view) link.setAttribute('aria-current','page')
+    if(link.hash==='#'+(overview?'overview':view)) link.setAttribute('aria-current','page')
     else link.removeAttribute('aria-current')
   }
   page=1;market='ALL';term='';bin=null;layout='list';desc=true;field=view==='portfolio'?'weight':'value'

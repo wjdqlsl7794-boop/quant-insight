@@ -3,14 +3,14 @@ import {mountRotation,historyView} from './rotation-view.js'
 import {etfs,styleKey,parseStyle,performance} from './style-stats.js'
 import {horizons,group,head,node,grid,nameCell,cell,pct,difference,link,cards,ranks,spark,wealth,tint} from './research.js'
 const $=id=>document.getElementById(id)
-const fmt=n=>Number.isFinite(n)?n.toLocaleString('ko-KR'):'—'
+const fmt=n=>Number.isFinite(n)?n.toLocaleString('ko-KR'):'미공시'
 function theme(dark) {
   document.documentElement.dataset.theme=dark?'dark':'light'
   $('theme').querySelector('use').setAttribute('href',dark?'#sun':'#moon')
   $('theme').title=dark?'라이트 모드':'다크 모드'
   $('theme').setAttribute('aria-label',$('theme').title)
 }
-try{theme(localStorage.getItem('quantport.theme')==='dark')}catch{theme(false)}
+try{theme(localStorage.getItem('quantport.theme')!=='light')}catch{theme(true)}
 $('theme').onclick=()=>{
   theme(document.documentElement.dataset.theme!=='dark')
   try{localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)}catch{}
@@ -39,20 +39,28 @@ function renderKrx(){
   if(!snapshot)return
   $('kind').replaceChildren(group([['index','지수'],['etf','ETF']],kind,k=>{kind=k;filterKrx()},'상품 유형'))
   $('relative').replaceChildren(group([[false,'절대'],[true,'코스피 대비']],relative,k=>{relative=k;renderKrx()},'수익률 종류'))
-  const order=$('order').value,style=$('filter').value,query=$('search').value.trim().toUpperCase()
-  const ret=(row,term)=>term==='1D'?(relative?row.dailyExcess:row.rate):(relative?row.excess:row.returns)[term]
+  let order=$('order').value
+  const style=$('filter').value,query=$('search').value.trim().toUpperCase()
+  const ret=(row,term)=>term==='1D'?(relative?row.dailyExcess:row.rate):(relative?row.excess:row.returns)?.[term]
+  const universe=snapshot.items.filter(x=>x.kind===kind)
+  const available=terms.filter(t=>universe.some(x=>Number.isFinite(ret(x,t))))
+  if(!available.includes(order))order=available[0]
+  $('order').replaceChildren(...available.map(t=>new Option(t+' 수익률순',t)))
+  $('order').hidden=!order
+  if(order)$('order').value=order
   const rows=snapshot.items.filter(x=>x.kind===kind&&(!style||style===x.style)&&
     (x.name+' '+x.code+' '+(x.underlying??'')).toUpperCase().includes(query))
-    .sort((a,b)=>(ret(b,order)??-Infinity)-(ret(a,order)??-Infinity)||a.name.localeCompare(b.name,'ko'))
+    .sort((a,b)=>order&&((ret(b,order)??-Infinity)-(ret(a,order)??-Infinity))||a.name.localeCompare(b.name,'ko'))
   const isETF=kind==='etf',table=$('krxTable')
   if(!rows.length){
     table.replaceChildren(node('p',isETF&&snapshot.errors.ETF?'ETF · '+labels[snapshot.errors.ETF]:'조건에 맞는 자료가 없습니다.','pad fine'))
     return
   }
-  table.replaceChildren(grid('KRX 스타일별 비교',['이름 · 분류','종가',...terms,...(isETF?['NAV','괴리율','거래대금(억)']:[])],
+  const visible=available.filter(t=>rows.some(x=>Number.isFinite(ret(x,t))))
+  table.replaceChildren(grid('KRX 스타일별 비교',['이름 · 분류','종가',...visible,...(isETF?['NAV','괴리율','거래대금(억)']:[])],
     rows.slice(0,limit).map(x=>[nameCell(x.name,(isETF?x.code:x.market)+' · '+x.style+(x.underlying?' · '+x.underlying:'')),fmt(x.close),
-      ...terms.map(t=>cell(ret(x,t),relative?'%p':'%',t===order?2.8:0)),
-      ...(isETF?[fmt(x.nav),cell(x.premium),x.value!=null?fmt(Math.round(x.value/1e8)):'—']:[])]),2+terms.indexOf(order)))
+      ...visible.map(t=>Number.isFinite(ret(x,t))?cell(ret(x,t),relative?'%p':'%',t===order?2.8:0):node('td','이력 부족','labMuted')),
+      ...(isETF?[fmt(x.nav),Number.isFinite(x.premium)?cell(x.premium):node('td','미공시','labMuted'),x.value!=null?fmt(Math.round(x.value/1e8)):'미공시']:[])]),visible.includes(order)?2+visible.indexOf(order):-1))
   if(rows.length>limit){
     const b=node('button','50개 더 보기  ·  '+limit+' / '+rows.length,'moreRows')
     b.onclick=()=>{limit+=50;renderKrx()}
@@ -89,7 +97,7 @@ async function fetchKrx(){
     status.textContent='KRX  ·  '+d.asOf+' 종가  /  지수 '+d.items.filter(x=>x.kind==='index').length+'개  ·  ETF '+
       d.items.filter(x=>x.kind==='etf').length+'개'+(d.warning?'  ·  갱신 지연':'')+
       Object.entries(d.errors).map(([key,e])=>'  ·  '+key+' '+labels[e]).join('')
-    $('krxNote').textContent='시작일  '+Object.entries(d.bases).map(([n,v])=>n+' '+(v??'—')).join('  /  ')+
+    $('krxNote').textContent='시작일  '+Object.entries(d.bases).map(([n,v])=>n+' '+(v??'확인 중')).join('  /  ')+
       '  ·  코스피 대비는 누적 수익률 차이입니다. 이름에 따른 분류이며 ETF 가격은 분배금과 분할을 조정하지 않았습니다.'
     $('historyTools').hidden=$('krxData').hidden=false
     filterKrx()
@@ -112,7 +120,9 @@ function drawUS(){
     box.replaceChildren(node('p','RI_US 변환 CSV를 가져오면 11개 ETF의 절대 성과와 S&P 500 대비 성과를 비교합니다.','panel pad fine'))
     return
   }
-  const stats=Object.fromEntries(horizons.map(i=>[i,performance(rows,i)]))
+  const eligible=horizons.filter(i=>i<=rows.length)
+  if(!eligible.includes(n))n=eligible.at(-1)
+  const stats=Object.fromEntries(eligible.map(i=>[i,performance(rows,i)]))
   const v=stats[n],keys=Object.keys(etfs).slice(0,-1)
   const ordered=[...ranks(v,keys),...keys.filter(k=>v[k]===null),'SPX']
   const panel=node('section','','panel')
@@ -120,12 +130,12 @@ function drawUS(){
     const diff=difference(v[l],v[s])
     return [etfs[l]+' − '+etfs[s],pct(diff,'%p'),l+' − '+s+'  ·  '+n+'M',tint(diff)]
   })),head('미국 스타일 ETF',group([[false,'절대'],[true,'S&P 500 대비']],spread,k=>{spread=k;drawUS()},'ETF 성과'),
-    group(horizons.map(i=>[i,i+'M']),n,k=>{n=k;drawUS()},'비교 기간')),
+    group(eligible.map(i=>[i,i+'M']),n,k=>{n=k;drawUS()},'비교 기간')),
     node('p',rows.at(-1).date+'-01 기준  ·  '+rows.length+'개월  /  '+n+'M 수익률순  ·  상단은 두 ETF의 누적 등락률 차이','minor'),
-    grid('미국 ETF 누적 수익률',['스타일','12M 추이 · 절대',...horizons.map(i=>i+'M'),'12M 초과 적중률'],ordered.map(c=>[
-      nameCell(etfs[c],c),spark(wealth(rows,c)),...horizons.map(i=>spread?cell(difference(stats[i][c],stats[i].SPX),'%p',3):cell(stats[i][c],'%',i===n?2:0)),
-      c==='SPX'||rows.length<12?'—':cell(rows.slice(-12).filter(r=>r[c]>r.SPX).length/12,'%',.8,.5)
-    ]),2+horizons.indexOf(n)),
+    grid('미국 ETF 누적 수익률',['스타일',...(rows.length>=12?['12M 추이 · 절대']:[]),...eligible.map(i=>i+'M'),...(rows.length>=12?['12M 초과 적중률']:[])],ordered.map(c=>[
+      nameCell(etfs[c],c),...(rows.length>=12?[spark(wealth(rows,c))]:[]),...eligible.map(i=>spread?cell(difference(stats[i][c],stats[i].SPX),'%p',3):cell(stats[i][c],'%',i===n?2:0)),
+      ...(rows.length>=12?[c==='SPX'?'비교 기준':cell(rows.slice(-12).filter(r=>r[c]>r.SPX).length/12,'%',.8,.5)]:[])
+    ]),1+Number(rows.length>=12)+eligible.indexOf(n)),
     node('p','RI_US  ·  매월 1일 관측 가격 수익률을 복리로 연결했습니다. 초과 적중률은 최근 12개 월간 수익률 중 S&P 500 수익률을 웃돈 비율입니다.','fine pad'))
   box.replaceChildren(panel)
 }

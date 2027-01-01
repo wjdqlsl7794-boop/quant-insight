@@ -8,7 +8,7 @@ export const horizons=[1,3,6,12]
 export const phase={Recovery:'회복',Expansion:'확장',Slowdown:'둔화',Contraction:'수축'}
 export const factor={'MKT-RF':'시장 초과',SMB:'규모 효과',HML:'가치 효과',RMW:'고수익성',CMA:'보수적 투자',MOM:'가격 모멘텀'}
 const legs={'MKT-RF':'시장 − RF',SMB:'소형 − 대형',HML:'가치 − 성장',RMW:'고수익성 − 저수익성',CMA:'저투자 − 고투자',MOM:'강세 − 약세'}
-export const pct=(v,unit='%',signed=true)=>Number.isFinite(v)?(signed&&v>0?'+':'')+(100*v).toFixed(2)+unit:'—'
+export const pct=(v,unit='%',signed=true)=>Number.isFinite(v)?(signed&&v>0?'+':'')+(100*v).toFixed(2)+unit:'표본 부족'
 export const difference=(a,b)=>[a,b].every(Number.isFinite)?a-b:null
 export const tint=n=>n>0?'up':n<0?'down':''
 export const node=(tag,text='',cls='')=>{
@@ -64,14 +64,31 @@ export function grid(title,columns,rows,focus=-1){
   })
   for(const row of rows){
     const tr=body.insertRow()
-    for(const value of row)tr.append(value instanceof HTMLElement?value:node('td',value??'—'))
+    for(const value of row)tr.append(value instanceof HTMLElement?value:node('td',value??'관측 부족'))
+  }
+  // Omit horizons where no observation exists. Never hide a genuine zero, link or graph.
+  if(rows.length){
+    const omitted=[]
+    for(let i=columns.length-1;i>=1;i--){
+      const cells=[...body.rows].map(row=>row.cells[i])
+      const missing=td=>td&&!td.querySelector('button,a,svg,img')&&/^(?:표본 부족|추이 부족|관측 부족|공통월 없음|N\/A|[–—-])?$/.test(td.textContent.trim())
+      if(cells.every(missing)){
+        omitted.unshift(columns[i]);header.cells[i].remove();cells.forEach(td=>td.remove())
+      }else for(const td of cells.filter(missing)){td.textContent='관측 부족';td.classList.add('missing')}
+    }
+    if(omitted.length){
+      const note=node('p','공통 관측치가 부족한 항목　'+omitted.join(' · '),'fine pad')
+      if(header.cells.length===1){scroll.append(note);return scroll}
+      scroll.append(t,note)
+      return scroll
+    }
   }
   scroll.append(t)
   return scroll
 }
 export function spark(values){
   const td=node('td','','spark')
-  if(values.length<2||!values.every(Number.isFinite))return node('td','—')
+  if(values.length<2||!values.every(Number.isFinite))return node('td','추이 부족','missing')
   const lo=Math.min(...values),hi=Math.max(...values)
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
   svg.setAttribute('viewBox','0 0 94 28')
@@ -154,7 +171,7 @@ function condition(panel,rows,series,weight){
       const best=ranks(Object.fromEntries(FACTORS.map(c=>[c,g[c].mean])))[0]
       const box=node('div','',key===last.regime?'now':'')
       box.append(node('small',phase[key]+(key===last.regime?'　최근 판정':'')),
-        node('strong',best?factor[best]+'  '+pct(g[best].mean):'—'),
+        node('strong',best?factor[best]+'  '+pct(g[best].mean):'표본 부족'),
         node('span',best?'적중 '+pct(g[best].hit,'%',false)+' · '+g[best].n+'개월':'공통월 없음'))
       leaders.append(box)
     }
@@ -202,9 +219,9 @@ export function factorDesk(root){
       const title=period+'M',caption=rows.at(-1).date
       const tiles=cards([
         ['미국 경기국면',phase[last?.regime]??'미판정',last?.month??'거시지표 필요'],
-        [title+' 롱숏 1위',best?factor[best]+' '+pct(values[best]):'—',best?legs[best]:'표본 부족',tint(values[best])],
-        [title+' 롱숏 최하위',worst?factor[worst]+' '+pct(values[worst]):'—',worst?legs[worst]:'표본 부족',tint(values[worst])],
-        ['플러스 팩터',sorted.length?sorted.filter(c=>values[c]>0).length+' / '+sorted.length:'—',caption+' · 시장 제외']
+        [title+' 롱숏 1위',best?factor[best]+' '+pct(values[best]):'표본 부족',best?legs[best]:'표본 부족',tint(values[best])],
+        [title+' 롱숏 최하위',worst?factor[worst]+' '+pct(values[worst]):'표본 부족',worst?legs[worst]:'표본 부족',tint(values[worst])],
+        ['플러스 팩터',sorted.length?sorted.filter(c=>values[c]>0).length+' / '+sorted.length:'표본 부족',caption+' · 시장 제외']
       ])
       const order=[...sorted,...FACTORS.filter(c=>c!=='MKT-RF'&&!sorted.includes(c)),'MKT-RF']
       const table=grid('팩터 수익률 비교',['팩터 · 롱 − 숏','12M 추이',...horizons.map(n=>n+'M'),title+' 시총',title+' 동일', '동일 − 시총'],order.map(c=>[

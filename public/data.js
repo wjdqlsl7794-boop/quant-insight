@@ -8,7 +8,7 @@ function setTheme(dark) {
   theme.setAttribute('aria-label',theme.title)
   $('meta[name="theme-color"]').content=dark?'#0e151e':'#f5f7f9'
 }
-try { setTheme(localStorage.getItem('quantport.theme')==='dark') } catch { setTheme(false) }
+try { setTheme(localStorage.getItem('quantport.theme')!=='light') } catch { setTheme(true) }
 theme.onclick=()=>{
   setTheme(document.documentElement.dataset.theme!=='dark')
   try {localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)} catch {}

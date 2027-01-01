@@ -61,10 +61,42 @@
   #qpGraphs .mdHeadline strong{font-size:13px}
   #qpGraphs .mdHeadline small{font-size:11px}
   #qpGraphs .mdBars{padding:0 12px 12px}
-  #qpGraphs .mdChart{margin:0 4px;overflow-x:auto;direction:rtl}
-  #qpGraphs .mdChart svg:not([hidden],#mesh,#entryWave){min-width:515px;direction:ltr;font-size:14px}
+  #qpGraphs .mdChart{margin:0 4px}
+  #qpGraphs .mdChart svg:not([hidden],#mesh,#entryWave){min-width:0;font-size:12px}
   #qpGraphs .mdLane output{width:100%;text-align:center}
   #qpGraphs .mdCoverage summary{font-size:13px;padding:12px}
   #qpGraphs .reportGrid td:first-child{max-width:130px}
   #qpGraphs .mdKey{padding:0 12px}
+}
+#qpGraphs .mdAnalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(182px,1fr));gap:1px;margin:0 0 14px;border:1px solid var(--line);background:var(--line);border-radius:12px;overflow:hidden}
+#qpGraphs .mdAnalog>div{display:grid;align-content:center;gap:5px;padding:14px 18px;background:var(--card);font-size:14px}
+#qpGraphs .mdAnalog>div:first-child{background:var(--shade);color:var(--accent)}
+#qpGraphs .mdAnalog .fine{font-size:12px;color:var(--muted);line-height:1.45}
+#qpGraphs .mdAnalog b{font-size:14px;font-variant-numeric:tabular-nums}
+#qpGraphs .mdHeadline{border:1px solid var(--line);border-radius:12px;gap:10px}
+#qpGraphs .mdHeadline>div{min-width:0;padding:0 12px}
+#qpGraphs .mdHeadline small{overflow-wrap:anywhere}
+#qpGraphs .mdColumns>*{min-width:0}
+#qpGraphs .mdHeadline strong{color:var(--ink)}
+#qpGraphs .panel>.deskTabs{margin:12px 16px}
+#qpGraphs .tabs{justify-content:flex-start}
+#qpGraphs .reportGrid td small{display:block;font-size:11px;opacity:.78}
+#qpGraphs .mdLane output{font-variant-numeric:tabular-nums}
+#qpGraphs .mdActions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:0 16px 6px}
+#qpGraphs .mdActions button{display:inline-flex;gap:6px;padding:4px 8px;height:auto;min-height:27px;font-size:12px;color:var(--muted);border:1px solid transparent;background:var(--shade)}
+#qpGraphs .mdActions button:last-child{margin-left:auto}
+#qpGraphs .mdActions button:hover{color:var(--accent);border-color:var(--accent)}
+#qpGraphs .mdActions button[aria-pressed=false]{text-decoration:line-through;opacity:.75}
+#qpGraphs .mdActions i{display:inline-block;width:13px;height:2px;align-self:center}
+#qpGraphs .mdActions .mdKey{padding:0}
+#qpGraphs .mdActions .mdKey i{margin-right:6px;vertical-align:middle}
+@media(max-width:600px){
+  #qpGraphs .mdAnalog{grid-template-columns:1fr 1fr}
+  #qpGraphs .mdAnalog>div{padding:12px}
+  #qpGraphs .mdAnalog .fine{font-size:11px}
+  #qpGraphs .mdHeadline>div{padding:0 10px}
+  #qpGraphs .mdLane{padding:10px}
+  #qpGraphs .mdActions{padding:0 10px 4px;gap:4px}
+  #qpGraphs .mdActions button{font-size:11px}
+  #qpGraphs .sectionHead .deskTabs{display:flex;flex-wrap:wrap;gap:4px;height:auto;padding:4px}
 }

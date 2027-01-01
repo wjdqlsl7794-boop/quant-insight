@@ -11,8 +11,8 @@ const el=(tag,value='',cls='')=>{
   return node
 }
 const fmt=n=>n.toLocaleString('ko-KR')
-const pct=(x,signed=true)=>Number.isFinite(x)?(x>0&&signed?'+':'')+(x*100).toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%':'–'
-const num=x=>Number.isFinite(x)?x.toFixed(2):'–'
+const pct=(x,signed=true)=>Number.isFinite(x)?(x>0&&signed?'+':'')+(x*100).toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%':'표본 부족'
+const num=x=>Number.isFinite(x)?x.toFixed(2):'표본 부족'
 const kst=s=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',dateStyle:'medium',timeStyle:'short',hourCycle:'h23'}).format(new Date(s))
 const periods=['1W','1M','3M','6M','YTD','1Y']
 const names={daily:'일별',monthly:'월별',unknown:'파일'}
@@ -38,7 +38,7 @@ function setTheme(dark){
   theme.querySelector('use').setAttribute('href',dark?'#sun':'#moon')
   $('meta[name="theme-color"]').content=dark?'#0e151e':'#f5f7f9'
 }
-try {setTheme(localStorage.getItem('quantport.theme')==='dark')} catch {setTheme(false)}
+try {setTheme(localStorage.getItem('quantport.theme')!=='light')} catch {setTheme(true)}
 theme.onclick=()=>{
   setTheme(document.documentElement.dataset.theme!=='dark')
   try {localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)} catch {}
@@ -61,6 +61,19 @@ function applyWeight(w){
   if(!data[frequency])frequency=data.daily?'daily':'monthly'
   $('#activeWeight').textContent=w==='vw'?'시가총액가중':'동일가중'
   desk(pairs.monthly,w,applyWeight)
+  if(!pairs.monthly?.[w]?.length&&data.daily){
+    $('#factorDesk').replaceChildren()
+    const control=el('div','','tabs deskTabs')
+    control.setAttribute('aria-label','가중 방식')
+    for(const [k,label] of [['vw','시가총액가중'],['ew','동일가중']]){
+      if(!pairs.daily?.[k]?.length)continue
+      const button=el('button',label)
+      button.setAttribute('aria-pressed',String(k===w))
+      button.onclick=()=>applyWeight(k)
+      control.append(button)
+    }
+    $('#factorDesk').append(control)
+  }
   audit()
   render()
 }
@@ -115,8 +128,18 @@ function render(){
   const d=data[frequency]
   $('#monitor').hidden=!d
   $('#blank').hidden=!!d
-  $('#spread').hidden=!!d
-  if(!d)publicSpread($('#spread'))
+  const spread=$('#spread')
+  if(!spread.dataset.loaded){
+    publicSpread(spread)
+    spread.dataset.loaded='true'
+  }
+  if(d&&!spread.parentElement.matches('details')){
+    const extra=el('details','','panel guide')
+    extra.append(el('summary','QuantPort 자체 롱숏 · 가격 기반'))
+    $('#monitor').after(extra)
+    extra.append(spread)
+  }
+  spread.hidden=false
   if (!d) return
   const codes=activeCodes()
   if(!codes.some(k=>visible.has(k)))visible.add(codes[0])
@@ -129,26 +152,35 @@ function render(){
     b.disabled=!data[b.dataset.f]
     b.setAttribute('aria-pressed',String(b.dataset.f===frequency))
   }
+  model=analyze(d.complete,frequency,period)
+  const available=periods.filter(w=>model.overview.every(item=>Number.isFinite(item.returns[w])))
+  if(!model.count&&period!=='ALL'){
+    period=available.at(-1)??'ALL'
+    model=analyze(d.complete,frequency,period)
+  }
   for (const b of document.querySelectorAll('[data-period]')) {
-    b.disabled=frequency==='monthly'&&b.dataset.period==='1W'
+    b.hidden=b.dataset.period!=='ALL'&&!available.includes(b.dataset.period)
+    b.disabled=b.hidden
     b.setAttribute('aria-pressed',String(b.dataset.period===period))
   }
-  model=analyze(d.complete,frequency,period)
   const m=model, target=period==='ALL'?'전체':period==='1Y'?'12M':period
   $('#basis').textContent=d.asOf+' 기준'
   $('#updated').textContent='마지막 가져오기 '+kst(d.collected_at)+' KST · '+fmt(d.count)+'건 · 공통 시작일 '+(d.complete[0]?.date??'자료 부족')
   $('#ranked').textContent=target+' · '+(frequency==='daily'?'일별 복리':'월별 공표값')+' 순위'
-  table('#latest',['팩터','순위',frequency==='daily'?'최근 1일':'최근 월',...periods.map(w=>w==='1Y'?'12M':w)],
+  const horizons=available.filter(w=>frequency==='daily'||w!=='1M')
+  table('#latest',['팩터','순위',frequency==='daily'?'최근 1일':'최근 월',...horizons.map(w=>w==='1Y'?'12M':w)],
     m.overview.filter(x=>codes.includes(x.code)).sort((a,b)=>a.rank-b.rank).map(item=>[label(item.code),
-      item.rank===null?'–':1+m.overview.filter(x=>codes.includes(x.code)&&x.rank!=null&&x.rank<item.rank).length,rate(item.latest),
-      ...periods.map(w=>rate(item.returns[w],w===period))]))
-  table('#metrics',['팩터','연율 수익률','연율 변동성','샤프지수','최대낙폭','적중률'],m.stats.filter(v=>codes.includes(v.code)).map(v=>[
-    label(v.code),rate(v.annualReturn),pct(v.volatility,false),num(v.sharpe),rate(v.maxDrawdown),pct(v.hitRatio,false)]))
+      item.rank===null?'비교 제외':1+m.overview.filter(x=>codes.includes(x.code)&&x.rank!=null&&x.rank<item.rank).length,rate(item.latest),
+      ...horizons.map(w=>rate(item.returns[w],w===period))]))
+  table('#metrics',['팩터',...(m.count>1?['연율 수익률','연율 변동성','샤프지수']:[]),'최대낙폭','적중률'],m.stats.filter(v=>codes.includes(v.code)).map(v=>[
+    label(v.code),...(m.count>1?[rate(v.annualReturn),pct(v.volatility,false),v.volatility===0?'변동 없음':num(v.sharpe)]:[]),rate(v.maxDrawdown),pct(v.hitRatio,false)]))
   $('#heatBasis').textContent=frequency==='daily'?'기간 내 일별 복리 · %':'공표 수익률 · %'
   $('#corrBasis').textContent=target+' · '+names[frequency]
   table('#heat',['기준월',...codes.map(c=>welcome[c][0])],[...m.heatmap].reverse().map(r=>[r.date,...codes.map(c=>rate(r[c],true))]))
   $('#heat').scrollTop=0
-  table('#correlation',['팩터',...codes.map(c=>welcome[c][0])],codes.map(c=>[welcome[c][0],...codes.map(k=>rate(m.correlation[FACTORS.indexOf(c)][FACTORS.indexOf(k)],true,false))]))
+  const varying=codes.filter(c=>m.stats.find(s=>s.code===c)?.volatility>0)
+  if(varying.length<2)$('#correlation').replaceChildren(el('p','변동이 있는 팩터 두 개와 관측치 두 건 이상이 필요합니다.','fine pad'))
+  else table('#correlation',['팩터',...varying.map(c=>welcome[c][0])],varying.map(c=>[welcome[c][0],...varying.map(k=>rate(m.correlation[FACTORS.indexOf(c)][FACTORS.indexOf(k)],true,false))]))
   $('#span').textContent=m.count?m.start+' – '+m.asOf+' · '+fmt(m.count)+(frequency==='daily'?'일':'개월'):'자료 부족'
   renderPlot()
 }

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0b1018">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>QuantPort · 팩터 모니터</title>
 <link rel="icon" href="/logo.svg">
@@ -13,6 +13,8 @@
 <link rel="stylesheet" href="/research.css">
 <link rel="stylesheet" href="/style-lab.css">
 <link rel="stylesheet" href="/intelligence.css">
+<link rel="stylesheet" href="/terminal.css">
+<script type="module" src="/terminal.js"></script>
 </head>
 <body class="desk-factors">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -25,12 +27,14 @@
 <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.6 1.6m12.8 12.8L20 20M4 20l1.6-1.6M18.4 5.6 20 4"/></symbol>
 </svg>
 <header><div class="wrap top">
-  <a class="brand" href="/#market"><img src="/logo.svg" alt="" width="32" height="32">QuantPort</a>
+  <a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">QuantPort</a>
   <nav aria-label="화면 선택">
+    <a href="/#overview">홈</a>
     <a href="/#market">시장</a>
     <a href="/regime.html">국면</a>
     <a href="/styles.html">스타일</a>
     <a href="/factors.html" aria-current="page">팩터</a>
+    <a href="/lab.html">전략 연구실</a>
     <a href="/#portfolio">포트폴리오</a>
     <a href="/data.html" id="dataLink">데이터</a>
   </nav>
@@ -56,7 +60,7 @@
   <p id="alert" role="status" aria-live="polite"></p>
   <section id="blank" class="panel" hidden>
     <h2>한국 주식시장 6개 팩터</h2>
-    <p class="fine">KoreaFactors의 자동 수집과 공개 표시 권한을 확인할 때까지 공식 6팩터 수익률은 N/A로 표시합니다. 보존된 원본이 있으면 이 브라우저에서만 분석합니다.</p>
+    <p class="fine">KoreaFactors의 공식 6팩터는 공개 허가 확인 전까지 이 기기에 저장한 자료로만 분석합니다. <a class="ref" href="/styles.html">공개 가격 기반 스타일 보기 →</a></p>
     <div class="glossary"></div>
   </section>
   <div id="monitor" hidden>
