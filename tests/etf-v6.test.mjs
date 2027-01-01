@@ -138,3 +138,36 @@ test('private KRX separates NAV and market returns and reports AUM apart from ma
   exact(k.premium,120/105-1)
   assert.equal(k.volume,97);assert.equal(k.aum,10000);assert.equal(k.cap,9000);assert.equal(k.indexClose,191.2)
 })
+
+test('KRX diagnostics isolate rejected ETF fields and transport failures without raw data or relaxed validation',async()=>{
+  const secret='private-provider-text'
+  const row={BAS_DD:'20261229',ISU_NM:secret,ISU_CD:product.code,TDD_CLSPRC:'105'}
+  const records=(...items)=>Response.json({OutBlock_1:items})
+  for(const [stage,reject] of [
+    ['NAV',()=>records({...row,NAV:secret})],
+    ['RATE',()=>records({...row,FLUC_RT:'-100.1'})],
+    ['CODE',()=>records({...row,ISU_CD:secret})],
+    ['UNDERLYING',()=>records({...row,IDX_IND_NM:'<'+secret+'>'})],
+    ['DATE',()=>records({...row,BAS_DD:'20261228'})],
+    ['DUPLICATE',()=>records(row,row)],
+    ['ROWS',()=>Response.json({respMsg:secret})],
+    ['HTTP_5XX',()=>new Response(secret,{status:502})],
+    ['LIMIT',()=>Response.json({respCode:'429',respMsg:secret})],
+    ['JSON',()=>new Response(secret)],
+    ['TIMEOUT',()=>{throw new DOMException(secret,'TimeoutError')}],
+    ['REQUEST',()=>{throw Object.assign(new Error(env.KRX_API_KEY),{stage:secret})}],
+  ]){
+    const events=[]
+    const feed=styleFeed({clock,env,log:(...args)=>events.push(args),fetchImpl:async url=>{
+      if(url.includes('etf_bydd'))return reject()
+      return records({BAS_DD:new URL(url).searchParams.get('basDd'),IDX_NM:'코스피',CLSPRC_IDX:'100'})
+    }})
+    const {snapshot}=await feed.get()
+    assert.deepEqual(snapshot.errors,{ETF:'UPSTREAM'})
+    assert.equal(snapshot.items.some(i=>i.kind==='etf'),false)
+    assert.deepEqual(events[0],['style_diagnostic','ETF',stage])
+    assert.equal(events.length,2)
+    assert.equal(events[1][0],'style_snapshot')
+    for(const value of [secret,env.KRX_API_KEY,product.code])assert.equal(JSON.stringify(events).includes(value),false)
+  }
+})
