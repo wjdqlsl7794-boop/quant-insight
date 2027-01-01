@@ -192,3 +192,24 @@ test('an unavailable archive edge falls back to the same public revision via Git
   assert.deepEqual(restored,snap)
   assert.deepEqual(urls,[['raw.githubusercontent.com','omit','application/json'],['api.github.com','omit','application/vnd.github.raw+json']])
 })
+
+test('a timed-out FRED history is retried once, with no retry for auth or quotas',async()=>{
+  const calls={}
+  const source=fixture()
+  const macro=await collectMacro({env,now,kospi:days,fetchImpl:async raw=>{
+    const id=new URL(raw).searchParams.get('series_id')
+    if(!id)return source(raw)
+    calls[id]=(calls[id]||0)+1
+    if(id==='DFII5'){
+      if(calls[id]===1)throw new DOMException('deadline','TimeoutError')
+      return Response.json({count:1,observations:[{date:'2021-09-08',value:'1.23'}]})
+    }
+    return new Response(null,{status:id==='DGS5'?429:403})
+  }})
+  assert.equal(calls.DFII5,2)
+  assert.equal(calls.DGS5,1)
+  assert.equal(calls.DGS10,1)
+  assert.equal(macro.providers.find(p=>p.id==='DFII5').status,'OK')
+  assert.equal(macro.providers.find(p=>p.id==='DGS5').status,'LIMIT')
+  assert.ok(!JSON.stringify(macro).includes(env.FRED_API_KEY))
+})
