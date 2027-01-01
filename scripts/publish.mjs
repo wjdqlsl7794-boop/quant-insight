@@ -9,6 +9,7 @@ async function collect(path){
       const r=await fetch(service+path,{signal:AbortSignal.timeout(98000),redirect:'error',headers:{Accept:'application/json'}})
       if(r.ok&&r.headers.get('content-type')?.includes('application/json'))return await r.json()
     }catch{}
+    console.warn('Research edition unavailable. Attempt',n+1,'of 3')
     if(n<2)await new Promise(resolve=>setTimeout(resolve,15000))
   }
   throw Error('Service unavailable')
@@ -30,9 +31,11 @@ export function assertCoverage(old,next){
     }
   }
   preserve(old.market.history,next.market.history,'date',300,'market history')
+  preserve(old.market.indexMonths??[],next.market.indexMonths??[],'month',Infinity,'monthly indices')
   for(const style of old.market.styles){
     const incoming=next.market.styles.find(s=>s.id===style.id)
-    preserve(style.series,incoming?.series??[],'date',320,'style '+style.id)
+    if(!incoming)throw Error('Incomplete style '+style.id)
+    preserve(style.series,incoming.series,'date',320,'style '+style.id)
   }
   for(const id of ['kr','us','krProxy']){
     // Model windows are not truncated by forLedger.
