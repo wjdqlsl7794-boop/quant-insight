@@ -1,3 +1,4 @@
+import {indexMonths,validateIndexMonths} from './public/index-strategies.js'
 // Reviewed, public non-commercial feeds only. Never pass a credential or a user URL.
 import {normalizePublic} from './open-feed.mjs'
 
@@ -92,6 +93,40 @@ export function newExtremes(data,asOf){
 }
 
 const cacheBySource=new WeakMap()
+const extremeCache=new WeakMap()
+// Summary filenames denote publication dates, not trading dates. Keep
+// only validated aggregates for the matching internal quote_as_of.
+async function loadExtremes({archive,dates,fetchImpl,signal,now,today}){
+  const listed=archive?.today_available_dates
+  if(!Array.isArray(listed)||listed.length>366||archive.today_json_pattern!==base+'daily/today_{YYYYMMDD}.json')return new Map()
+  const datesToRead=[...new Set(listed.filter(day=>typeof day==='string'&&/^20\d{6}$/.test(day)&&day<=rawDay(today)))].sort().slice(-12)
+  const queue=datesToRead.slice().reverse()
+  const cache=extremeCache.get(fetchImpl)??new Map()
+  extremeCache.set(fetchImpl,cache)
+  for(const d of cache.keys())if(!datesToRead.includes(d))cache.delete(d)
+  const fresh=new Map()
+  async function worker(){
+    while(queue.length&&!signal.aborted){
+      const day=queue.shift(),prior=cache.get(day)
+      if(prior&&+now>=prior.at&&+now-prior.at<21600000){fresh.set(day,prior);continue}
+      try{
+        const published=iso(day),result=await read(fetchImpl,base+'daily/today_'+day+'.json',signal)
+        const date=iso(result.quote_as_of),metrics=newExtremes(result,date)
+        if(date>published||!metrics||!dates.includes(date))continue
+        const entry={at:+now,date,metrics}
+        cache.set(day,entry)
+        fresh.set(day,entry)
+      }catch{}
+    }
+  }
+  await Promise.all([worker(),worker()])
+  const out=new Map()
+  for(const day of datesToRead){
+    const entry=fresh.get(day)
+    if(entry)out.set(entry.date,entry.metrics)
+  }
+  return out
+}
 async function archive({fetchImpl,signal,snapshot,now,today}){
   const catalog=await read(fetchImpl,catalogURL,signal)
   const archive=catalog.daily_archive
@@ -125,8 +160,8 @@ async function archive({fetchImpl,signal,snapshot,now,today}){
       }
     }
   }
-  await Promise.all(Array.from({length:4},worker))
-  return {dates,values,published:catalog.generated_at??null}
+  const [extremes]=await Promise.all([loadExtremes({archive,dates,fetchImpl,signal,now,today}),...Array.from({length:4},worker)])
+  return {dates,values,extremes,published:catalog.generated_at??null}
 }
 
 const bls='https://www.bls.gov/schedule/news_release/'
@@ -156,11 +191,19 @@ export function calendar(ics,now){
 }
 export async function publicHistory({fetchImpl,now,today,snapshot}){
   const signal=AbortSignal.timeout(20000)
-  const [quotes,kospi,summary,ics]=await Promise.all([
+  const [quotes,indices,summary,ics]=await Promise.all([
     archive({fetchImpl,signal,snapshot,now,today}).catch(()=>null),
-    read(fetchImpl,base+'market_index_history.json',signal).then(d=>indexSeries(d,today)).catch(()=>[]),
+    read(fetchImpl,base+'market_index_history.json',signal).then(d=>{
+      const kospi=indexSeries(d,today)
+      // A missing or damaged secondary board must not take down KOSPI.
+      try{
+        const months=indexMonths(d,today)
+        if(months?.length&&validateIndexMonths(months))return {kospi,indexMonths:months}
+      }catch{}
+      return {kospi}
+    }).catch(()=>({kospi:[]})),
     read(fetchImpl,base+'today.json',signal).catch(()=>null),
     read(fetchImpl,bls+'bls.ics',signal,'text/calendar').catch(()=>'')
   ])
-  return {quotes,kospi,summary,events:calendar(ics,now)}
+  return {quotes,...indices,summary,events:calendar(ics,now)}
 }

@@ -1,3 +1,4 @@
+import {validateIndexMonths} from './public/index-strategies.js'
 // Public derived observations only. Never store browser submissions or issuer-level data.
 export const origin='https://raw.githubusercontent.com/wjdqlsl7794-boop/quant-insight/port-observations/latest.json'
 const datePattern=/^20\d\d-\d\d-\d\d$/
@@ -17,17 +18,19 @@ const daily=v=>v==null||Number.isFinite(v)&&v>=-1&&v<=3
 const modelIds={kr:'KR_PUBLIC_REGIME_V1',krProxy:'KR_ECOS_VALUE_INDEX_V1',us:'US_PUBLIC_KALMAN_V1'}
 export function validateMarket(m,day){
   if(m?.source!=='AIK'||!validDay(m.asOf)||m.asOf>day||!m.metrics||!sorted(m.history,'date')||!Array.isArray(m.styles))return false
+  if(m.indexMonths!=null&&(!validateIndexMonths(m.indexMonths)||m.indexMonths.some(r=>r.month>=day.slice(0,7)||
+    Object.keys(r).some(k=>!['month','kospi','kosdaq','momentum','lowVol'].includes(k)))))return false
   const good=r=>validDay(r.date)&&r.date<=m.asOf&&Number.isInteger(r.n)&&r.n>=2000&&r.n<=10000&&
     [r.up,r.down,r.flat].every(v=>Number.isInteger(v)&&v>=0)&&r.up+r.down+r.flat===r.n&&
     Number.isFinite(r.breadth)&&Math.abs(r.breadth-r.up/r.n)<1e-6&&
-    [r.top2,r.top5,r.top10,r.ma20,r.ma60,r.ma200,r.high52,r.low52,r.priorCapCoverage].every(ratio)&&
+    [r.top2,r.top5,r.top10,r.ma20,r.ma60,r.ma200,r.high52,r.low52,r.priorCapCoverage,r.turnoverTop10,r.semiShare].every(ratio)&&
     (r.top2==null||r.top5==null||r.top2<=r.top5)&&(r.top5==null||r.top10==null||r.top5<=r.top10)&&
-    [r.ew,r.vw,r.median,r.exTop10].every(daily)
+    [r.ew,r.vw,r.median,r.exTop10,r.exTop2,r.exTop5].every(daily)
   const last=m.history.at(-1)
   return !!last&&m.metrics.date===m.asOf&&good(m.metrics)&&m.history.every(good)&&
     ['date','n','up','down','flat','top10','vw','ew'].every(k=>last[k]===m.metrics[k])&&
     new Set(m.styles.map(s=>s?.id)).size===m.styles.length&&
-    m.styles.every(s=>['large','mid','small','lowVol','momentum','market'].includes(s?.id)&&sorted(s.series,'date')&&
+    m.styles.every(s=>['large','mid','small','lowVol','momentum','market','weak','highVol','lowBeta','highBeta','liquid','illiquid','longTrend'].includes(s?.id)&&sorted(s.series,'date')&&
       s.series.every(r=>validDay(r.date)&&r.date<=m.asOf&&validDay(r.baseDate)&&r.baseDate<r.date&&
       [r.vw,r.ew].every(daily)&&ratio(r.coverage)))
 }
@@ -35,6 +38,8 @@ export function validModel(m,day,key){
   return !!m&&(!key||m.id===modelIds[key])&&Array.isArray(m.inputs)&&sorted(m.series,'month')&&m.series.every(r=>
     validDay(r.month+'-01')&&r.month<day.slice(0,7)&&Number.isFinite(r.level)&&Number.isFinite(r.raw)&&
     [null,'Recovery','Expansion','Slowdown','Contraction'].includes(r.regime)&&
+    (r.signals==null||typeof r.signals==='object'&&Object.keys(r.signals).length===3&&
+      ['semiYoY','ktb3','fx20'].every(k=>[null,-1,0,1].includes(r.signals[k])))&&
     [r.z,r.blocks,r.contributions].every(field=>field==null||Array.isArray(field)&&field.every(Number.isFinite)))
 }
 export function validateArchive(x,now=new Date()){
@@ -70,9 +75,9 @@ export function forLedger(x){
   if(!x?.market||!x?.macro)throw Error('INCOMPLETE')
   const {market:m,macro}=x
   const aggregate=({asOf,source,url,license,indexURL,checkedAt,stale,status,version,lastSuccess,archive,
-     credit,metrics,history,styles,brief,events})=>({asOf,source,url,license,indexURL,checkedAt,stale,status,version,
+     credit,metrics,history,styles,brief,events,indexMonths})=>({asOf,source,url,license,indexURL,checkedAt,stale,status,version,
      lastSuccess,archive,credit,metrics,history:history.slice(-300),styles:styles.map(({id,label,detail,series})=>
-      ({id,label,detail,series:series.slice(-320)})),brief,events})
+      ({id,label,detail,series:series.slice(-320)})),brief,events,...(indexMonths?{indexMonths}:{})})
   const derived={providers:macro.providers,checkedAt:macro.checkedAt,risk:[]}
   for(const id of ['kr','us','krProxy']){
     const model=macro[id]
@@ -80,4 +85,31 @@ export function forLedger(x){
   }
   const {schema,run,checkedAt,attribution,validation,logs,revisions}=x
   return {schema,run,checkedAt,market:aggregate(m),macro:derived,validation,logs,revisions,attribution}
+}
+
+// Public workflow metadata only. The deployment's credentials, requester
+// cookies, job payloads and logs never enter the request or the response.
+export async function workflowHistory(fetchImpl=fetch){
+  try{
+    const r=await fetchImpl('https://api.github.com/repos/wjdqlsl7794-boop/quant-insight/actions/workflows/port-refresh.yml/runs?branch=main&per_page=16',
+      {headers:{Accept:'application/vnd.github+json'},redirect:'error',credentials:'omit',signal:AbortSignal.timeout(8000)})
+    if(!r.ok||Number(r.headers.get('content-length'))>1000000)return []
+    const {workflow_runs:runs}=await r.json()
+    return runs.filter(x=>x?.head_branch==='main'&&Number.isSafeInteger(x.id)&&x.id>0&&
+        ['schedule','workflow_dispatch'].includes(x.event)&&Number.isFinite(Date.parse(x.created_at)))
+      .slice(0,16).map(x=>({id:x.id,at:x.created_at,event:x.event,
+        status:['success','failure','cancelled','timed_out','skipped'].includes(x.conclusion)?x.conclusion:
+          ['in_progress','queued','waiting'].includes(x.status)?x.status:'unknown'}))
+  }catch{return []}
+}
+
+const executionCache=new WeakMap()
+export async function publicationStatus(fetchImpl=fetch){
+  const previous=executionCache.get(fetchImpl)
+  if(previous&&Date.now()-previous.time<300_000)return previous.result
+  const result=Promise.all([workflowHistory(fetchImpl),remoteArchive(fetchImpl)]).then(([runs,latest])=>({
+    runs,published:latest?{id:latest.run.id,checkedAt:latest.checkedAt,asOf:latest.market.asOf}:null
+  }))
+  executionCache.set(fetchImpl,{time:Date.now(),result})
+  return result
 }
