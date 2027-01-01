@@ -1,6 +1,40 @@
 # QuantPort
 
-[공개 홈페이지](https://quantport.vercel.app)는 로그인 없이 종목을 검색하고, 관심 목록과 가상 포트폴리오를 편집할 수 있는 비영리 시제품입니다. 실제 매매나 계좌 연결은 지원하지 않습니다.
+[QuantPort](https://quantport.vercel.app/)는 국내 시장 확산과 집중도, 한·미 경기국면, 스타일 성과를 분석하는 비영리 시제품입니다. 공개 화면은 로그인 없이 이용할 수 있습니다. 관심 목록과 가상 포트폴리오는 브라우저에서만 편집하며 실제 매매나 계좌 연결은 지원하지 않습니다.
+
+## 공개 리서치 V1
+
+이 문서는 이 커밋의 동작과 검증 방법을 설명합니다. 운영 반영 여부는 Render·Vercel의 배포 기록과 실제 응답에서 확인하세요.
+
+| 화면 | 공개 분석 및 제약 | 근거 |
+|---|---|---|
+| 시장 | 규칙 기반 개장 전·마감 브리핑, 상승 비율, 등락 종목 수 누계, 분산, 상위 종목 집중도와 기여도, 시총가중·동일가중 가격수익률. 종목 검색은 하단에서 이용합니다. | [시장 산식·자료 기준](docs/market.md) |
+| 국면 | 한국 정식 모델은 OECD CLI, 코스피 월 수익률, 관세청 반도체 수출 전년비, 국고채 3년과 CD 91일 금리차에 25%씩 적용합니다. ECOS 수출금액지수를 사용한 별도 참고 모델은 정식 판정에 대입하지 않습니다. 미국은 5개 블록과 순방향 칼만 필터를 사용합니다. | [변수·시계열 코드·필터](docs/macro.md) |
+| 스타일·팩터 | 전일 시총으로 구성한 대형·중형·소형주, 직전 20거래일 기준 모멘텀·저변동성 및 자체 소형주 매수·대형주 매도 스프레드입니다. 공식 지수, KoreaFactors SMB와 구별합니다. | [스타일·팩터 검산](docs/factors.md) |
+| 데이터 | 제공처별 관측일, 조회 상태, 수집 및 검증 이력을 표시합니다. 브라우저에서 보존 중인 개별 자료는 공개 발행 대상에서 제외합니다. | [저장·이전 절차](docs/storage.md) · [선택형 PostgreSQL 스키마](docs/postgres.sql) |
+
+공개 국면은 당월 포함 36개월 연속 자료의 모집단 Z를 사용합니다. 입력 누락이나 분산 0은 판정을 보류하고 최초 지수와 영점 경계에서는 방향을 부여하지 않습니다. 최신 개정 자료를 사용한 사후 분석이며, 데이터 충족 수는 예측 확률을 뜻하지 않습니다. 일간 금융시장 변화는 월간 국면과 분리합니다.
+
+### 발행 경로와 저장
+
+- [Port daily refresh](.github/workflows/port-refresh.yml)의 한국시간 평일 목표는 07:00, 15:45입니다. 16:15·17:00·18:00·18:45에 다시 확인합니다. 실제 시작은 Actions 대기열에 따라 달라질 수 있습니다. 휴장 또는 T+1 제공으로 해당일 종가가 없으면 마감판을 잠정 표시합니다. 이전 관측의 날짜를 당일로 바꾸지 않습니다.
+- 기존 저장소의 `main`에서 `PORT_SCHEDULER` 변수가 `vercel`이면 이 워크플로는 실행되지 않습니다. 동시 실행을 한 그룹으로 제한하며 [발행 스크립트](scripts/publish.mjs)가 Render의 `GET /api/research?edition=1`을 최대 3회 요청하고 시각·스키마·공개 범위를 확인합니다. 이 경로는 Render에 직접 요청합니다.
+- 발행에 성공하면 같은 저장소의 `port-observations` 브랜치에 `latest.json`을 갱신합니다. 이전 판은 커밋 이력에 남습니다. 시장 집계 최대 300일, 스타일별 최대 320일, 모델별 최근 정정 최대 30건을 한 판에 보관합니다. 종목별 시세 원문, 거시지표 원값, 관리자용 자료, 인증정보 및 개인 입력은 원장에 넣지 않습니다. PostgreSQL 이관은 별도 선택 사항입니다.
+- [서버 처리](pipeline.mjs)는 재시작 후 [공개판 검증](archive.mjs)을 통과한 최근 기록의 복원을 시도합니다. 화면은 `public/initial-edition.js`의 날짜가 표시된 실제 집계에서 시작합니다. Vercel의 `GET /api/edition`은 공개 저장본, `GET /api/research`는 Render의 분석 결과를 요청합니다. 조회 실패나 일부 자료 지연 시 마지막 유효 관측과 표시된 기준일을 확인하세요.
+
+### 재현과 운영 승인 기준
+
+Node 24에서 아래 명령으로 테스트와 초기 공개판의 기준일·표본을 확인합니다. 두 번째 명령은 저장된 공개 집계만 읽습니다.
+
+```sh
+node --test
+node --input-type=module -e "import {initial as x} from './public/initial-edition.js'; const m=x.market.metrics; console.log(m.date,m.n,m.up+m.flat+m.down,x.macro.us.series.length)"
+```
+
+- 초기 집계 검산값은 2026-12-29 기준 2,672종목 중 상승 1,650·보합 199·하락 823개입니다. 30거래일의 시세 자료로 규모별 29일, 모멘텀·저변동성 10일을 산출했습니다. 미국은 2026년 11월까지 지수 96개, 한국 정식 모델은 초기판에서 4개 중 2개만 확보해 판정을 보류했습니다. 이 수치는 운영 사이트의 최신성을 보증하지 않습니다.
+- [시장](tests/market-intelligence.test.mjs)·[모델](tests/public-macro.test.mjs)·[스타일](tests/style-lab.test.mjs) 테스트로 가중치, 결측, 과거 시점 재현성, 월 정렬을 확인합니다. [발행 테스트](tests/pipeline.test.mjs)는 시간 경계, 동시 요청, 일부 공급원 장애 및 복원을 격리된 환경에서 검증합니다.
+- 운영에서는 오전·마감 각각의 Actions 실행 ID, 저장 커밋, `run.id`, `checkedAt`, `market.asOf`, `validation`을 대조합니다. 재시작 뒤 `research_restored` 로그와 복원한 날짜, 두 브라우저의 같은 발행판 수치까지 확인해야 중앙 저장을 검증할 수 있습니다. `/healthz` 성공만으로는 제공처 응답이나 자료 보존을 판단할 수 없습니다.
+- [관세청 반도체 수출](https://www.data.go.kr/data/15157908/openapi.do)은 서비스 활용 승인과 Render의 `CUSTOMS_API_KEY` 또는 해당 서비스 사용이 승인된 `DATA_GO_KR_KEY`가 필요합니다. 업종 분류, 재무 기반 스타일, 긴 이동평균은 검증된 자료가 충분할 때만 표시합니다. KoreaFactors 정기 수집·재제공은 허용 범위를 확인할 때까지 비활성화합니다. 기존 자료를 삭제하거나 다른 기기로 전송하지 않습니다.
 
 ## 데이터와 권한
 
@@ -13,9 +47,9 @@
 
 - Node 24에서 `node --test`로 테스트하고 `node --env-file-if-exists=.env server.mjs`로 로컬 실행합니다. `node preview.mjs`로 만든 오프라인 HTML에만 가상 종목을 표시합니다.
 - GitHub 저장소는 `wjdqlsl7794-boop/quant-insight`입니다. 인증키, 실제 원천 시세, 비밀번호, 보유 비중은 커밋하지 않습니다. Render에서 빌드 `node --test`, 시작 `node server.mjs`, 상태 확인 `/healthz`를 사용합니다. 운영 커밋이 자동 배포되지 않으면 최신 커밋으로 배포합니다.
-- Vercel은 public/ 및 api/와 open-feed.mjs, proxy.mjs, vercel.json, package.json을 배포합니다. Vercel 프로젝트의 Production 환경변수 `RENDER_ORIGIN`에는 Render의 HTTPS 주소만 넣습니다. KRX 인증키와 접속 비밀번호는 Render에서만 관리합니다. 파일 직접 배포 시 GitHub 푸시만으로 Vercel이 갱신되지는 않습니다.
-- GitHub Actions의 Port daily refresh가 Render의 `/api/refresh`를 월~토 08:20, 월~금 13:35(한국시간)에 호출합니다. 서버는 동일 시각대의 중복 요청을 합칩니다. 응답은 성공 여부·원천·기준일·수집 시각·종목 수만 제공합니다. 공개 시세는 별도 경로를 사용합니다.
-- 무료 Render의 메모리 캐시는 서비스 재시작 시 다시 수집됩니다. 장기 보관 기능은 없습니다. `DATA_DIR`을 영구 볼륨에 연결한 경우 관리자의 정상본 한 건만 보존합니다. 두 시장은 같은 거래일이어야 하며 최소 코스피 700개, 코스닥 1,300개를 요구합니다.
+- Vercel은 public/ 및 api/와 archive.mjs, open-feed.mjs, proxy.mjs, vercel.json, package.json을 배포합니다. Vercel 프로젝트의 Production 환경변수 `RENDER_ORIGIN`에는 Render의 HTTPS 주소만 넣습니다. KRX 인증키와 접속 비밀번호는 Render에서만 관리합니다. 파일 직접 배포 시 GitHub 푸시만으로 Vercel이 갱신되지는 않습니다.
+- GitHub Actions의 Port daily refresh가 Render의 `/api/refresh`를 월~토 08:20, 월~금 13:35(한국시간)에 호출합니다. 서버는 동일 시각대의 중복 요청을 합칩니다. 응답은 성공 여부·원천·기준일·수집 시각·종목 수만 제공합니다. 공개 리서치 발행은 상단에 설명한 별도 경로를 사용합니다.
+- 관리자용 시세의 메모리 캐시는 Render 재시작 시 다시 수집합니다. `DATA_DIR`을 영구 볼륨에 연결한 경우 관리자의 정상본 한 건만 보존합니다. 두 시장은 같은 거래일이어야 하며 최소 코스피 700개, 코스닥 1,300개를 요구합니다.
 
 ## 원천과 사용 범위
 
@@ -27,13 +61,17 @@
 
 `/data.html`은 종목 목록을 열지 않아도 이용 가능합니다. Vercel의 `/api/insights?source=fred`, `ecos`, `dart`는 각 출처를 별도로 Render로 요청합니다. GET 전용이며 관리자의 쿠키를 전달하지 않습니다. 인증키는 Render 환경변수로만 추가하고 저장 후 재배포하세요. 페이지를 보고 있으면 15분마다 다시 확인합니다.
 
-- `FRED_API_KEY`가 있으면 [FRED](https://fred.stlouisfed.org/) 관측값 API로 DGS10, DGS2, DFF를 조회합니다. 키가 없으면 FRED 공개 CSV를 요청하고 다운로드 장애 시 [미국 재무부](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed)의 국채 2개만 실제 출처로 표시합니다. FRED 데이터는 조회 시점에만 불러오며 저장하지 않습니다. 서비스를 이용하면 [FRED API 이용약관](https://fred.stlouisfed.org/docs/api/terms_of_use.html)에 동의하게 됩니다.
+- `FRED_API_KEY`가 있으면 [FRED](https://fred.stlouisfed.org/) 관측값 API로 DGS10, DGS2, DFF를 조회합니다. 키가 없으면 FRED 공개 CSV를 요청하고 다운로드 장애 시 [미국 재무부](https://home.treasury.gov/treasury-daily-interest-rate-xml-feed)의 국채 2개만 실제 출처로 표시합니다. 이 데이터 탭의 FRED 원문은 공개 이력에 저장하지 않습니다. 서비스를 이용하면 [FRED API 이용약관](https://fred.stlouisfed.org/docs/api/terms_of_use.html)에 동의하게 됩니다.
 - `ECOS_API_KEY`는 [한국은행 ECOS](https://ecos.bok.or.kr/api/)의 StatisticSearch에 사용합니다. 기준금리, 국고채 3년, 원/달러 매매기준율을 최대 1시간 간격으로 확인합니다. 비교 기준은 각 시계열의 직전 유효 관측값입니다.
 - `DART_API_KEY`가 있으면 [OpenDART](https://opendart.fss.or.kr/)에서 최근 7일 전체 공시 중 최신 100건을 조회해 코스피·코스닥 최대 10건을 표시합니다. 미설정 시 [한국주식데이터의 비영리 공개 자료](https://aikstockdata.com/downloads/disclosures)에서 주요 공시를 가져옵니다. 15분마다 확인합니다. 제목을 누르면 금융감독원 DART 원문으로 이동합니다.
 - 한국 자료는 Render 시작 시, 서비스 실행 중, 예약 호출 및 화면 조회 시 유효기간을 확인합니다. 일시적 장애 시 마지막 성공 후 24시간까지만 이전 값을 지연 표시와 함께 제공합니다. 인증 오류 시에는 숨깁니다.
 - Yahoo Finance와 네이버 증권은 종목별 원문 링크 및 본인이 사용할 권한을 가진 시세표의 브라우저 분석을 지원합니다. 공개 서버의 자동 수집·재배포는 포함하지 않습니다. CSV 또는 탭 구분 표에서 날짜와 종가 열이 필요합니다. Yahoo는 Date와 Close, 네이버는 날짜와 종가를 선택하며 연도는 네 자리여야 합니다. 기간 변동률은 양 끝 종가로 계산합니다.
 
-## KoreaFactors 팩터 모니터
+## 기존 자료 복구와 별도 분석
+
+아래 내용은 이전 브라우저 저장 자료의 처리 방식과 종전 화면을 설명합니다. 공개 V1의 기본 분석과 구분하며, 최신 메뉴와 산식은 위의 공개 리서치 문서를 우선합니다.
+
+### KoreaFactors 팩터 모니터
 
 [팩터 모니터](https://quantport.vercel.app/factors.html)는 [이현열의 Kimchi Data Library](https://www.koreafactors.com/)에서 직접 받은 [일별](https://data.koreafactors.com/ff/returns_daily.csv) 및 [월별](https://data.koreafactors.com/ff/returns_monthly.csv) CSV를 가져옵니다. [자료실](https://www.koreafactors.com/downloads.html)과 [공식 방법론](https://www.koreafactors.com/methodology.html)을 기준으로 합니다. 공식 사이트에서 출처 표시를 요청하며 매일 갱신합니다. 갱신 시각과 자동 수집·외부 제공 허용 여부는 확인되지 않았습니다.
 
@@ -47,18 +85,18 @@
 - factor-provider.mjs의 09시 KST 슬롯과 3회 한도 재시도는 격리된 테스트에서만 작동합니다. 실제 서버 호출, 예약 트리거, 외부 표시를 연결하지 않았습니다. 추후 자동 수집 권한을 확인하면 데이터베이스의 원자적 저장 구현과 승인된 전송 경로를 연결하고 기존 Render 호출용 워크플로에 00시 UTC 트리거를 추가해야 합니다. 공개 제공 권한은 별도입니다. KRX 예약, 비밀번호, 기존 데이터 디렉터리에는 영향이 없습니다.
 - JKP·Open Source Asset Pricing은 공급원 자료실에서 준비 중입니다. 데이터 종류별 키와 마이그레이션을 위한 인터페이스만 정의했습니다. 종목 특성, PIT 재무, 자체 팩터, 경기국면 모델은 제공하지 않습니다.
 
-## 경기국면 모니터 · Model B Equal Kalman
+### 기존 경기국면 모니터 · Model B Equal Kalman
 
 데이터 메뉴에서 `/regime.html`을 연다. 월별 입력 파일은 브라우저의 별도 저장 키에만 보관한다. 원본 통합문서, CSV, API 키를 Git에 넣거나 사이트에 배포하지 않는다. 다른 기기에서는 다시 가져와야 한다.
 
 - Excel에서 수식을 계산한 뒤 저장한 7개 시트 통합문서 또는 비교 통합문서의 raw_input_data / model_b_raw_input을 사용한다. Python 3.10 이상에서 `python3 convert-regime.py "/path/Macro Regime.xlsx" ~/Downloads/regime.csv`를 실행한다. 출력은 저장소 밖의 새 파일만 허용한다. 브라우저로 가져올 때는 표시 자릿수로 반올림된 값보다 원시 수치를 사용한다.
-- CSV 양식에서 date와 필요한 지표 열을 입력한다. 수준은 원값, 금리와 EPS 전년비는 %, 스프레드는 %p이다. EPS 수준만 제공하면 같은 파일의 전년 동월이 필요하다. 새 값은 월과 열 기준으로 병합한다. 빈칸은 이전 값을 지우지 않는다. 개정치가 섞이지 않도록 다른 빈티지로 교체할 때는 기존 자료를 먼저 삭제한다.
+- CSV 양식에서 date와 필요한 지표 열을 입력한다. 수준은 원값, 금리와 EPS 전년비는 %, 스프레드는 %p이다. EPS 수준만 제공하면 같은 파일의 전년 동월이 필요하다. 새 값은 월과 열 기준으로 병합한다. 빈칸은 이전 값을 지우지 않는다. 다른 빈티지와 비교할 때는 기존 자료를 보존하고 별도 브라우저 프로필을 사용한다.
 - 기존 Render의 FRED_API_KEY만 사용한다. 화면 진입 및 새로고침 시 `/api/insights?source=regime`으로 미국 동부 기준 전월까지 조회한다. FII10은 연준 H.15 월간 실질금리다. 직접 입력 우선, 나머지 10개가 채워진 달의 결측만 메모리에서 보완한다. T10Y2Y, T5YIE, T10YIE는 Bloomberg와 값이 달라 월말 대조용으로만 사용한다. ECOS의 국내 금리는 대체하지 않는다. FRED 원자료는 저장하지 않는다.
 - 거시지표 각각의 전체 표본 모집단 Z를 사용한다. 마지막 불완전 월의 공개된 셀도 표준화에 포함한다. 중간 누락은 거부하고 확정 지수는 연속된 완전월로 제한한다. 경기 활동과 기대인플레이션은 각각 세 Z의 산술평균, 나머지는 단일 Z다. 실질금리, 신용, 금융 스트레스는 부호를 반전한다. 7개 블록을 동일가중한 원지수 y에 순방향 국소수준 칼만 필터를 적용한다.
 - R = max(Var(Δy), 0.1 Var(y), 1e-6), Q = max(0.05 R, 1e-7). 초기 x = y[0], P = R. 첫 관측부터 P + Q로 예측하고 갱신한다. 국면 지수와 전월차의 부호로 4국면을 구분한다. 첫 달과 영점 경계는 미판정이다. 신뢰도는 사용자가 입력하는 동월 CLI 국면과 S&P 500 3개월 수익률을 이용한 보조 확인으로 지수와 분리한다.
 - 전 표본 재추정과 개정치가 포함되므로 실시간 당시 이용 가능 자료를 재현하는 백테스트가 아니다. 한국 팩터 연결, 자동 배분 및 외부 기관 데이터 재배포는 포함하지 않는다.
 
-## 리서치 대시보드
+### 이전 버전 리서치 대시보드
 
 - 홈은 이 브라우저에서 판정한 국면, 한국 스타일 지수와 한국 롱숏의 3개월 성과를 요약한다. 입력값이 없는 항목은 데이터 화면을 연결한다.
 - 국면별 성과는 Model B의 월별 판정과 한국 팩터 공표 월을 달력으로 연결한다. 기본은 다음 달, 선택 시 같은 달이다. 공통 관측월만 사용한다. 수축은 Contraction이다. 표본 수, 산술평균, 양수 비율 및 월 표본표준편차를 제공한다. 전체 표본 재표준화와 개정 자료를 사용한 사후 통계다. 월말 판단은 평일 기준이며 12월은 연말 휴장을 고려한다. 월말 공휴일 및 추가 휴장으로 최신월 반영이 늦어질 수 있다. FRED 보완값은 국면 탭 메모리에서만 사용하므로 다른 탭에서 같은 결과를 보려면 완비한 원자료를 사용한다.

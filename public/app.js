@@ -8,7 +8,7 @@ const color = x=> x>0?'up':x<0?'down':''
 const icon = id=>`<svg aria-hidden="true"><use href="#${id}"/></svg>`
 const day = x=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(x))
 const won = x=>x>=1e12?(x/1e12).toLocaleString('ko-KR',{minimumFractionDigits:2,maximumFractionDigits:2})+'조':n(Math.round(x/1e8))+'억'
-const pages={market:'시장 현황',portfolio:'내 포트폴리오',watch:'관심 종목'}
+const pages={market:'시장 브리핑',portfolio:'내 포트폴리오',watch:'관심 종목'}
 const offline=location.protocol==='file:'
 const admin=!offline && /^\/admin\/?$/.test(location.pathname)
 const publicView=!admin&&!offline
@@ -209,10 +209,10 @@ function drawTable() {
   }
   $('#selection').hidden=!tags.length
   $('#selection').innerHTML=tags.join('')
-  $('thead').innerHTML='<tr><th>관심</th>'+cols.map(([id,label,cl])=>
+  $('.panel thead').innerHTML='<tr><th>관심</th>'+cols.map(([id,label,cl])=>
     `<th class="${cl}" ${field===id?'aria-sort="'+(desc?'descending':'ascending')+'"':''}><button data-sort="${id}">${label} ${field===id?desc?'↓':'↑':''}</button></th>`).join('')+'</tr>'
   const maxValue=base.reduce((mx,s)=>Math.max(mx,s.value),1)
-  $('tbody').innerHTML=visible.slice(offset,offset+size).map(s=>{
+  $('.panel tbody').innerHTML=visible.slice(offset,offset+size).map(s=>{
     const name=esc(s.name), c=esc(s.code)
     const cells={
       name:`<button data-edit="${c}" title="${name}" class="name">${name}</button><small>${c} <i></i> ${s.market}</small>`,
@@ -286,8 +286,12 @@ function render() {
 }
 function reset() {
   view=Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'market'
-  $('#title').textContent=pages[view]
-  $('.edition').textContent={market:'Market Insight',portfolio:'Portfolio Review',watch:'Watchlist'}[view]
+  document.body.dataset.view=view
+  $('#qpHome').hidden=view!=='market'||!publicView
+  $('#qpExplore').hidden=view==='portfolio'
+  $('#explorer').textContent=view==='watch'?'관심 종목':'종목 탐색'
+  $('#title').textContent=admin&&view==='market'?'관리자 시장 현황':pages[view]
+  $('.edition').textContent={market:'Market Intelligence',portfolio:'Portfolio Review',watch:'Watchlist'}[view]
   document.title='QuantPort · '+pages[view]
   for (const link of all('nav a')) {
     if(link.hash==='#'+view) link.setAttribute('aria-current','page')
@@ -296,6 +300,7 @@ function reset() {
   page=1;market='ALL';term='';bin=null;layout='list';desc=true;field=view==='portfolio'?'weight':'value'
   $('#query input').value=''
   render()
+  if(location.hash==='#explorer')requestAnimationFrame(()=>$('#qpExplore').scrollIntoView())
 }
 function connect() {
   $('#detail').textContent=messages[issue||data.warning] || (publicView?'공개 시세 · '+data.asOf+' 종가 · '+n(data.stocks.length)+'종목':'연결됨 · 마지막 수집 '+day(data.fetchedAt))
@@ -335,7 +340,7 @@ async function update(method='GET',payload) {
     $('#login button').disabled=$('#recheck').disabled=false
     if(local()&&!wasLocal){
       visible=[];editing=null
-      for(const sel of ['tbody','#stats','#bars','#selection','#security','#code','#available','#source','#count','#range','#date','#median','#toast','#tiles','#scope','#empty']) $(sel).replaceChildren()
+      for(const sel of ['.panel tbody','#stats','#bars','#selection','#security','#code','#available','#source','#count','#range','#date','#median','#toast','#tiles','#scope','#empty']) $(sel).replaceChildren()
       $('#weightForm').reset();$('#query input').value=''
     }
     if(local()!==wasLocal) {$('#editor').close();restore();reset()} else render()

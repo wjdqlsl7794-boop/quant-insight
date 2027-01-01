@@ -1,41 +1,38 @@
 name: Port daily refresh
-
 on:
   schedule:
-    # 08:20 KST (Mon-Sat), and 13:35 KST (Mon-Fri).
+    # UTC. KST 07:00, 15:45, 16:15, 17:00, 18:00, 18:45 (public T+1 check).
+    - cron: '0 22 * * 0-4'
+    - cron: '45 6 * * 1-5'
+    - cron: '15 7 * * 1-5'
+    - cron: '0 8,9 * * 1-5'
+    - cron: '45 9 * * 1-5'
+    # Keep the private KRX collection schedule independent.
     - cron: '20 23 * * 0-5'
     - cron: '35 4 * * 1-5'
   workflow_dispatch:
-
 permissions: {}
-
 concurrency:
   group: port-daily-refresh
   cancel-in-progress: false
-
 jobs:
   refresh:
-    if: github.repository == 'wjdqlsl7794-boop/quant-insight' && vars.PORT_SCHEDULER != 'vercel'
+    if: github.repository == 'wjdqlsl7794-boop/quant-insight' && github.ref == 'refs/heads/main' && vars.PORT_SCHEDULER != 'vercel'
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 9
+    permissions:
+      contents: write
     steps:
-      - name: Request one scheduled collection on Render
-        shell: bash
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check existing private feed
+        if: github.event.schedule == '20 23 * * 0-5' || github.event.schedule == '35 4 * * 1-5'
         run: |
-          set -euo pipefail
-          url='https://port-kr-market.onrender.com/api/refresh'
-          for attempt in 1 2 3; do
-            body="$(curl --silent --show-error --max-time 95 --header 'Accept: application/json' "$url" || true)"
-            if jq -e '.ok == true' <<< "$body" >/dev/null 2>&1; then
-              echo "Render completed the scheduled check."
-              exit 0
-            fi
-            if jq -e '.error == "SETUP"' <<< "$body" >/dev/null 2>&1; then
-              echo "::warning::Port is in preview mode. Configure Render before collecting quotes."
-              echo "Preview only. No quotes were collected." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            if [ "$attempt" != 3 ]; then sleep 15; fi
-          done
-          echo "::error::Render could not confirm a successful update. Inspect the server logs."
-          exit 1
+          set -eo pipefail
+          curl --fail --silent --show-error --retry 2 --retry-delay 15 --max-time 95 'https://port-kr-market.onrender.com/api/refresh' | jq -e '.ok == true'
+      - name: Validate and archive derived public edition
+        if: github.event.schedule != '20 23 * * 0-5' && github.event.schedule != '35 4 * * 1-5'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/publish.mjs
