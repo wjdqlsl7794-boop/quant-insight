@@ -14,7 +14,7 @@ function check(condition) {
   if (!condition) throw failure();
 }
 
-async function readJSON(fetchImpl, url, headers = {}, signal) {
+async function readJSON(fetchImpl, url, headers = {}, signal, observeStatus) {
   // Neither the FSC query string nor a reflected KRX header may reach logs.
   // Fetch follows redirects by default, including the custom AUTH_KEY header.
   const response = await fetchImpl(url.toString(), {
@@ -22,6 +22,7 @@ async function readJSON(fetchImpl, url, headers = {}, signal) {
     redirect: 'error',
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
   }).catch(() => { throw failure('NETWORK'); });
+  observeStatus?.(response.status);
   if ([401, 403].includes(response.status)) {
     if (headers.AUTH_KEY) {
       const reason = await response.text().catch(() => '');
@@ -96,7 +97,7 @@ async function fromKrx(fetchImpl, key, day, markets) {
   return stocks;
 }
 
-export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOnly = false, signal} = {}) {
+export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOnly = false, signal, observeResult} = {}) {
   const url = new URL(FSC);
   // The portal displays both encoded and decoded versions of a key.
   const decoded = decodeURIComponent(key);
@@ -106,10 +107,19 @@ export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOn
   const stocks = [];
   const seen = new Set();
   let total, received = 0;
+  let kospiPrices = 0;
+  let resultMessage = null;
+  const safeMessages = new Set(['NORMAL SERVICE.', 'NORMAL SERVICE', 'NORMAL_SERVICE', 'NORMAL_CODE', '정상', '정상처리', '정상 처리', 'OK', 'SUCCESS']);
+  let httpStatus;
   for (let page = 1; page <= 20; page++) {
     url.searchParams.set('pageNo', page);
-    const { response } = await readJSON(fetchImpl, url, {}, signal);
+    const { response } = await readJSON(fetchImpl, url, {}, signal, http => {
+      httpStatus = http;
+      observeResult?.({http_status:http});
+    });
     const status = String(response.header.resultCode);
+    resultMessage = safeMessages.has(response.header.resultMsg) ? response.header.resultMsg : null;
+    if (/^[0-9]{1,3}$/.test(status)) observeResult?.({http_status:httpStatus,result_code:status,result_message:resultMessage});
     if (['20', '30', '31', '32', '401', '403'].includes(status)) throw failure('AUTH');
     if (status === '03' && page === 1) return [];
     check(status === '00' || status === '0');
@@ -127,12 +137,16 @@ export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOn
       check(typeof row.srtnCd === 'string' && /^[0-9A-Z]{6}$/.test(row.srtnCd) && !seen.has(row.srtnCd));
       seen.add(row.srtnCd);
       if (codesOnly) check(['KOSPI','KOSDAQ','KONEX'].includes(market) && row.srtnCd !== '000000');
+      if (codesOnly && market === 'KOSPI' && [row.clpr,row.lstgStCnt,row.mrktTotAmt].every(
+        value => value != null && /^\d+$/.test(String(value)) && BigInt(value) > 0n)) kospiPrices++;
       if (markets.includes(market)) stocks.push(codesOnly ? {code:row.srtnCd,market} : quote(row, 'FSC', day, market, decoded));
     }
     received += rows.length;
     check(received <= total);
     if (received === total) {
-      if (onComplete) onComplete({source:'FSC_TOTAL_COUNT', day, total, pages:page, kospi:stocks.filter(r=>r.market === 'KOSPI').length});
+      if (onComplete) onComplete({source:'FSC_TOTAL_COUNT', day, total, pages:page, kospi:stocks.filter(r=>r.market === 'KOSPI').length,
+        ...(codesOnly ? {http_status:httpStatus,result_code:status,result_message:resultMessage,received_rows:received,
+          kospi_rows_with_close_shares_cap:kospiPrices} : {})});
       return stocks;
     }
   }

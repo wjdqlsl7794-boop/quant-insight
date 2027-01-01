@@ -69,7 +69,7 @@ test('node server.mjs removes the generic process alias before collection and ke
       return new Response('',{status:503})
     }
     Server.prototype.listen=function(...args){
-      this.once('listening',()=>process.send({port:this.address().port,rawAliasPresent:!!process.env.DATA_GO_KR_KEY,
+      this.once('listening',()=>process.send({port:this.address().port,rawAliasPresent:!!(process.env.DATA_GO_KR_KEY||process.env.FINANCE_API_KEY),
         customsPreserved:process.env.CUSTOMS_API_KEY===${JSON.stringify(customs)}}))
       return original.apply(this,args)
     }
@@ -77,7 +77,7 @@ test('node server.mjs removes the generic process alias before collection and ke
   `
   const serverPath=fileURLToPath(new URL('../server.mjs',import.meta.url))
   const child=spawn(process.execPath,['--import','data:text/javascript;base64,'+Buffer.from(preload).toString('base64'),serverPath],
-    {env:{PORT:'0',RENDER:'true',BENCHMARK_FSC_CONTROL_ONLY:'1',DATA_GO_KR_KEY:restricted,
+    {env:{PORT:'0',RENDER:'true',BENCHMARK_FSC_CONTROL_ONLY:'1',FINANCE_API_KEY:restricted,DATA_GO_KR_KEY:'unused-legacy-key',
       BENCHMARK_SERVICE_TOKEN:token,CUSTOMS_API_KEY:customs},stdio:['ignore','ignore','ignore','ipc']})
   t.after(()=>child.kill())
   const [ready]=await once(child,'message')
@@ -95,4 +95,13 @@ test('node server.mjs removes the generic process alias before collection and ke
   const after=once(child,'message')
   child.send('inspect')
   assert.deepEqual((await after)[0],{restrictedCalls:1,otherRestrictedCalls:0})
+})
+
+test('configured Finance alias precedes the legacy key, whitespace falls back, missing aliases stay unavailable',async()=>{
+  for(const [finance,legacy,expected] of [[' new ','old','new'],['  ',' old ','old'],['new',undefined,'new'],[undefined,'old','old'],['','',undefined]]){
+    const {benchmark,general}=serviceEnvironments({BENCHMARK_FSC_CONTROL_ONLY:'1',FINANCE_API_KEY:finance,DATA_GO_KR_KEY:legacy})
+    assert.equal(benchmark.BENCHMARK_FSC_CONTROL_KEY,expected)
+    assert.equal(general.FINANCE_API_KEY,undefined)
+    assert.equal(general.DATA_GO_KR_KEY,undefined)
+  }
 })

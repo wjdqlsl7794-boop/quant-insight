@@ -163,7 +163,7 @@ function publicationWindow(date, now, snapshot) {
   return now >= fscRelease ? {minimumReceipt:fscRelease} : {error:'PUBLICATION_DAY_UNVERIFIED'}
 }
 
-export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows, fetchControl=fromFsc, fetchImpl=globalThis.fetch, clock=Date.now}) {
+export function benchmarkProvider({env, readCachedMarket, readComparisonMarket, fetchRows=readKrxRows, fetchControl=fromFsc, fetchImpl=globalThis.fetch, clock=Date.now}) {
   // Bounded process cache. Durable history is read back by the Sites consumer from its DB.
   const cache = new Map(), failures = new Map(), running = new Map(), history = []
   const independentControl = fscControl({env,fetchControl,fetchImpl,clock,minimumCount:MIN_ROWS.KOSPI})
@@ -269,7 +269,23 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
       const floor = Date.parse(earliestBusinessDay(date).next+'T13:00:00+09:00')
       if (now < floor) return errorReply(409,'FSC_PUBLICATION_PENDING')
       const result = await independentControl(date,floor)
-      return result.status === 200 ? {status:200,body:result.summary} : errorReply(result.status,result.reason)
+      if (result.status !== 200) {
+        const reply = errorReply(result.status,result.reason)
+        if (result.receipt) reply.body.receipt = result.receipt
+        return reply
+      }
+      const market = readComparisonMarket?.()
+      // Reconcile only the already-served market feed. This route never retrieves a
+      // new KRX table, transfers constituents, or opens the licensed snapshot route.
+      if (market?.source !== 'KRX' || market.asOf !== date || !Array.isArray(market.stocks))
+        return {status:200,body:result.summary}
+      const codes = market.stocks.filter(row=>row.market==='KOSPI').map(row=>row.code)
+      const unique = new Set(codes)
+      if (!unique.size || codes.some(code=>typeof code!=='string' || !codePattern.test(code))) return {status:200,body:result.summary}
+      const overlap = [...unique].filter(code=>result.codes.has(code)).length
+      const comparison = {krx_market_count:unique.size,krx_duplicates:codes.length-unique.size,
+        krx_only:unique.size-overlap,fsc_only:result.codes.size-overlap}
+      return {status:200,body:{...result.summary,market_code_comparison:comparison}}
     }
     if (route === 'history') return {status:200,body:{schema_version:2,scope:'PROCESS_CACHE',runs:history.slice()}}
     // The legacy market feed only supplies a confirmed discovery date for /latest.
