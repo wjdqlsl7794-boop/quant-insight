@@ -22,7 +22,9 @@ let weights={}, watch=new Set()
 const messages={
   SETUP:'서버의 데이터 연결 설정을 확인해 주세요.',
   ACCESS_SETUP:'관리자 로그인이 아직 활성화되지 않았습니다. 공개 시장 현황은 로그인 없이 이용할 수 있습니다.',
-  LOGIN:'관리자 전용 KRX 시세와 수집 설정을 확인하세요.',
+  LOGIN:'수집 시세와 웹 이용이 승인된 연구 집계만 볼 수 있습니다. 로컬 전용 자료는 온라인에서 열리지 않습니다.',
+  SIGNING_OUT:'화면을 잠갔습니다. 서버에서 세션을 종료하고 있습니다.',
+  SIGNOUT_ERROR:'화면을 잠갔으나 서버의 로그아웃 응답을 받지 못했습니다. 다시 시도해 주세요.',
   LIMIT:'인증 시도가 많습니다. 1분 뒤 다시 시도해 주세요.',
   PASSWORD:'접속 비밀번호가 일치하지 않습니다.',
   AUTH:'원천 데이터 인증이 거절되었습니다. 키 유효기간과 API별 승인 상태를 확인해 주세요.',
@@ -253,7 +255,8 @@ function render() {
     $('#entryTitle').textContent=login?'관리자 로그인':status==='LOADING'?'관리자 연결 중':'관리자 설정 대기'
     $('#entryNote').textContent=messages[status]||messages.UPDATE
     $('#login').hidden=!login
-    $('#recheck').hidden=login||status==='LOADING'
+    $('#recheck').textContent=status==='SIGNOUT_ERROR'?'로그아웃 재시도':'다시 확인'
+    $('#recheck').hidden=login||status==='LOADING'||status==='SIGNING_OUT'
     if(status!=='LOADING'&&status!=='PASSWORD'&&status!=='LIMIT') checkFeed()
     return
   }
@@ -318,6 +321,102 @@ function connect() {
   $('#logout').hidden=local()||!admin
   if(!$('#connect').open) $('#connect').showModal()
 }
+// Administrator research lives in memory and only mounts after a server check.
+let ownerEpoch=0, researchSequence=0, expiryTimer, accessTimer, activeRequest
+const signoutChannel=admin&&typeof BroadcastChannel==='function'?new BroadcastChannel('port.signout'):null
+const catalog={public:'공개 연구',master:'MasterDB',fnindex:'FnIndex',wiseindex:'WiseIndex',vendorETF:'벤더 ETF',revision:'추정치 변화',surprise:'실적 서프라이즈',forward:'선행 이익수익률',earnings:'어닝 복합',factor:'팩터 엔진',backtest:'벤더 백테스트',regime:'장기 국면 분석',academic:'외부 학술 팩터',raw:'원본 다운로드'}
+const licenses={PUBLIC_ALLOWED:'공개 허용',PRIVATE_WEB_ALLOWED:'관리자 웹 허용',LOCAL_ONLY:'로컬 전용',LICENSE_PENDING:'계약 확인 중',RESTRICTED:'접근 제한'}
+const quality={PASS:'검증 통과',WARNING:'갱신 지연',PARTIAL:'일부 검증',UNAVAILABLE:'온라인 미제공',QUARANTINED:'검증 격리'}
+const metric={price_return:'가격수익률',excess_return:'초과수익률',long_short:'롱숏 수익률',revision:'추정치 변화율',surprise:'서프라이즈',forward_ep:'선행 E/P',score:'점수'}
+function ownerResearch(result) {
+  const {feed,access}=result
+  const table=(title,keys,rows)=>'<div class="ownerScroll"><table aria-label="'+esc(title)+'"><thead><tr>'+keys.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+  const details=access.filter(x=>x.license==='PRIVATE_WEB_ALLOWED'&&x.quality==='PASS')
+  const quote=feed.receivedAt?esc(feed.id)+' · '+esc(feed.end)+' 종가 · '+n(feed.rows)+'종목 · '+day(feed.receivedAt)+' 수신':'시세 수신 대기'
+  let body='<div class="ownerHead"><h2>관리자 연구 · 데이터 상태</h2><button type="button" data-signout>로그아웃</button></div>'
+  body+='<p><strong>'+quote+'</strong> · '+esc(quality[feed.quality])+' · 승인된 연구 집계 '+details.length+'건</p>'
+  for(const row of details){
+    body+='<h3>'+esc(catalog[row.id])+' · '+esc(row.start)+' ~ '+esc(row.end)+'</h3>'
+    if(row.id==='master'){
+      body+='<p>'+esc(row.filename)+' · '+esc(row.version)+' · 수신 '+day(row.receivedAt)+' · SQL 적재 '+day(row.loadedAt)+'</p>'
+      body+=table('시트별 적재',['시트','시작일','종료일','행 수','결측률','중복','신규','수정'],row.sheets.map(s=>[s.name,s.start,s.end,n(s.rows),(100*s.missing).toFixed(2)+'%',n(s.duplicates),n(s.added),n(s.revised)]))
+    }else if(row.id==='factor'){
+      body+=table('팩터 계산',['모형','팩터','검증 완료','신호 종목','Q1','Q2','Q3','Q4','Q5','오류'],[[row.model,n(row.factors),n(row.backtested),n(row.signals),...row.quintiles.map(n),n(row.errors)]])
+    }else{
+      body+='<p>'+esc(row.model)+' · '+esc(metric[row.metric])+' <strong>'+(row.metric==='score'?row.value.toFixed(3):signed(row.value*100))+'</strong> · 표본 '+n(row.sample)+'</p>'
+      if(row.periods&&Object.keys(row.periods).length){
+        body+=table('동일 기준일 기간 성과',Object.keys(row.periods),[Object.values(row.periods).map(x=>x===null?'N/A':signed(100*x))])
+      }
+    }
+    body+='<p>'+(row.calculatedAt?'계산 '+day(row.calculatedAt)+' · ':'')+'검증 '+day(row.checkedAt)+' · 내부 게시 '+day(row.publishedAt)+'</p>'
+  }
+  body+='<details><summary>자료별 이용 범위 및 검증 상태</summary><p>승인된 집계만 제공됩니다. 로컬 전용 자료는 이 서버에서 조회하지 않습니다. 시각은 한국 시간 기준입니다.</p>'
+  return body+table('자료별 권한',['자료','이용 범위','권한 코드','웹 검증 상태'],access.map(x=>[catalog[x.id],licenses[x.license],x.license,x.quality?quality[x.quality]+' · '+x.quality:'공개 데이터 탭 참조']))+'</details>'
+}
+function clearOwner(){
+  clearTimeout(expiryTimer)
+  clearTimeout(accessTimer)
+  ownerEpoch++
+  activeRequest?.abort()
+  $('#ownerView')?.remove()
+  data=demo;visible=[];editing=null
+  for(const sel of ['.panel tbody','#stats','#bars','#selection','#security','#code','#available','#source','#count','#range','#date','#median','#toast','#tiles','#scope','#empty','#pages','#detail','#notice span']) $(sel).replaceChildren()
+  $('#quoteLink').removeAttribute('href')
+  delete scopeLabel.dataset.caption
+  $('#weightForm').reset();$('#query input').value=''
+  $('#editor').close();$('#connect').close()
+  restore()
+}
+function lockOwner(reason='LOGIN'){
+  clearOwner()
+  issue=reason
+  reset()
+}
+async function signout(){
+  lockOwner('SIGNING_OUT')
+  signoutChannel?.postMessage('logout')
+  try{
+    const r=await fetch('/api/market',{method:'DELETE',credentials:'same-origin',headers:{'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(20000)})
+    issue=r.ok?'LOGIN':'SIGNOUT_ERROR'
+  }catch{issue='SIGNOUT_ERROR'}
+  render()
+}
+async function researchAccess(epoch){
+  const current=++researchSequence
+  clearTimeout(accessTimer)
+  const panel=document.createElement('section')
+  panel.id='ownerView'
+  panel.setAttribute('aria-label','관리자 연구')
+  panel.textContent='관리자 연구 권한 확인 중'
+  const expanded=$('#ownerView details')?.open
+  $('#ownerView')?.remove()
+  if(!local())$('#qpExplore').before(panel)
+  const started=Date.now()
+  try{
+    const r=await fetch('/api/market?view=research',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(20000)})
+    const result=await r.json()
+    if(epoch!==ownerEpoch||current!==researchSequence)return
+    if(r.status===401||r.status===403){lockOwner();return}
+    if(!r.ok||result.schema!=='qp.admin.1')throw new Error()
+    const remaining=result.sessionTTL-(Date.now()-started)
+    if(!Number.isFinite(remaining)||remaining<=0){lockOwner();return}
+    clearTimeout(expiryTimer)
+    expiryTimer=setTimeout(()=>lockOwner(),remaining)
+    panel.innerHTML=ownerResearch(result)
+    if(expanded)panel.querySelector('details').open=true
+    if(local())$('#entry').after(panel)
+    const ttl=Math.min(60000,...result.access.filter(x=>x.validUntil).map(x=>Date.parse(x.validUntil)-Date.parse(result.checkedAt)))
+    if(ttl<=Date.now()-started){panel.remove();return}
+    accessTimer=setTimeout(()=>researchAccess(epoch),ttl-(Date.now()-started))
+  }catch{
+    if(epoch===ownerEpoch)panel.textContent='관리자 연구 상태를 확인할 수 없습니다. 새로고침해 주세요.'
+  }
+}
+if(admin){
+  if(signoutChannel)signoutChannel.onmessage=e=>{if(e.data==='logout')lockOwner()}
+  window.addEventListener('pagehide',()=>{clearOwner();$('#workspace').hidden=true})
+  window.addEventListener('pageshow',e=>{if(e.persisted){issue='LOADING';reset();update()}})
+}
 async function update(method='GET',payload) {
   if (busy) return
   if(location.protocol==='file:') {issue='OFFLINE';render();connect();return}
@@ -325,26 +424,37 @@ async function update(method='GET',payload) {
   if(publicView&&local()){issue='LOADING';render()}
   busy=true;$('#refresh').disabled=true
   $('#login button').disabled=$('#recheck').disabled=true
-  const wasLocal=local()
+  const wasLocal=local(),epoch=ownerEpoch,started=Date.now()
+  const cancel=activeRequest=new AbortController()
   try {
-    const r=await fetch(publicView?'/api/public':'/api/market',{method,credentials:publicView?'omit':'same-origin',headers:{'Content-Type':'application/json'},cache:'no-store',body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(155000)})
+    const r=await fetch(publicView?'/api/public':'/api/market',{method,credentials:publicView?'omit':'same-origin',headers:{'Content-Type':'application/json'},cache:'no-store',body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.any([cancel.signal,AbortSignal.timeout(155000)])})
     const reply=await r.json()
-    if (method==='DELETE'&&r.ok) {issue='LOGIN';data=demo;$('#connect').close()}
-    else if (r.ok&&reply.stocks?.length&&(!publicView||reply.source==='AIK')) {
+    if(epoch!==ownerEpoch)return
+    if (r.ok&&reply.stocks?.length&&(!publicView||reply.source==='AIK')) {
       if(!wasLocal&&reply.asOf<data.asOf){issue='UPDATE';return}
       data=reply;issue=null;$('#connect').close()
+      if(admin){
+        clearTimeout(expiryTimer)
+        const remaining=(reply.sessionTTL??300000)-(Date.now()-started)
+        if(remaining<=0){lockOwner();return}
+        expiryTimer=setTimeout(()=>lockOwner(),remaining)
+        researchAccess(epoch)
+      }
       if(method==='POST')toast(data.warning?'기존 종가를 유지했습니다.':'종가 기준일 '+data.asOf)
     } else {
       issue=reply.error||'UPDATE'
-      if(r.status===401||['SETUP','ACCESS_SETUP'].includes(issue)) data=demo
+      if([401,403].includes(r.status)||['SETUP','ACCESS_SETUP'].includes(issue)){
+        if(admin)clearOwner()
+        else data=demo
+      }else if(admin&&local()&&['AUTH','UPSTREAM','UPDATE','EMPTY'].includes(issue))researchAccess(epoch)
       if(local()) $('#connect').close()
       else if($('#connect').open)connect()
     }
-  } catch { issue='COLD'; if($('#connect').open) connect() }
+  } catch { if(epoch===ownerEpoch){issue='COLD'; if($('#connect').open) connect()} }
   finally {
-    busy=false;$('#refresh').disabled=false
+    activeRequest=null;busy=false;$('#refresh').disabled=false
     $('#login button').disabled=$('#recheck').disabled=false
-    if(local()&&!wasLocal){
+    if(!admin&&local()&&!wasLocal){
       visible=[];editing=null
       for(const sel of ['.panel tbody','#stats','#bars','#selection','#security','#code','#available','#source','#count','#range','#date','#median','#toast','#tiles','#scope','#empty']) $(sel).replaceChildren()
       $('#weightForm').reset();$('#query input').value=''
@@ -386,6 +496,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button')
   if(!b) return
   const d=b.dataset
+  if(admin&&b.hasAttribute('data-signout'))return signout()
   if(b.matches('.close')) {b.closest('dialog').close();return}
   if(d.edit) return edit(d.edit)
   if(d.layout) {layout=d.layout;page=1}
@@ -404,9 +515,9 @@ document.addEventListener('click',e=>{
 $('#remove').onclick=()=>apply(0)
 $('#weightForm').onsubmit=e=>{e.preventDefault();apply(Number($('#weightForm input').value))}
 $('#login').onsubmit=e=>{e.preventDefault();const password=$('#login input').value;$('#login').reset();update('POST',{password})}
-$('#recheck').onclick=()=>{issue='LOADING';render();update()}
+$('#recheck').onclick=()=>{if(issue==='SIGNOUT_ERROR')return signout();issue='LOADING';render();update()}
 $('#settings').onclick=$('#noticeAction').onclick=connect
-$('#logout').onclick=()=>update('DELETE')
+$('#logout').onclick=()=>{if(admin)signout()}
 $('#refresh').onclick=()=>publicView?update().then(()=>{if(!issue&&!data.warning)toast(data.asOf.replaceAll('-','.')+' 종가를 확인했습니다.')}):local()&&['SETUP','LOGIN','OFFLINE'].includes(issue)?connect():update('POST',{refresh:true})
 $('#export').onclick=download
 $('#query input').oninput=e=>{term=e.target.value;page=1;drawTable()}

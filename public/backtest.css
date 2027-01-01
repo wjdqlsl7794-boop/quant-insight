@@ -83,3 +83,54 @@
 @media(max-width:720px){#backtest .btTemplates{flex-wrap:wrap;gap:6px}#backtest .btTemplates label{width:100%;justify-content:space-between}#backtest .btTemplates select{width:66%}#btRun{grid-column:1/-1}}
 
 #backtest [hidden]{display:none!important}
+
+#lab10 .termCard{margin:0 0 16px}
+#lab10 .labHead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#lab10 .labHead>div:last-child{display:flex;gap:6px;flex-wrap:wrap}
+#lab10 :is(h2,h3,figure,p){margin:0}
+#lab10 h2{font-size:18px;letter-spacing:-.04em}
+#lab10 h3{font-size:16px;margin-top:24px}
+#lab10 p{font-size:13px;color:var(--muted);line-height:1.7;padding-top:6px}
+#lab10 .caution{color:var(--gold);background:color-mix(in srgb,var(--gold) 7%,transparent);margin-top:14px;padding:10px 12px;border-left:2px solid}
+#lab10 button:not(.qpSort),#lab10 :is(select,input:not([type=checkbox])){padding:0 10px;font-size:13px;height:38px;background:var(--shade);color:var(--ink);border:1px solid var(--edge);border-radius:7px;min-width:0}
+#lab10 button[aria-expanded=true],#lab10 .labForm button{background:var(--button);color:var(--onbutton);border:0}
+#lab10 .labForm{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px;align-items:end;padding:14px 0;border-bottom:1px solid var(--edge)}
+#lab10 label{display:grid;min-width:0;gap:5px;font-size:12px;color:var(--muted)}
+#lab10 label.labConsent{display:flex;align-items:center;line-height:1.6}
+#lab10 .labConsent input{width:16px;height:16px;flex-shrink:0;accent-color:var(--accent)}
+#lab10 .labOutput{font-size:14px;padding:10px 0}
+#lab10 .labMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(134px,100%),1fr));gap:1px;margin:16px 0;background:var(--line);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+#lab10 .labMetrics>div{background:var(--shade);padding:15px;font-size:12px;color:var(--muted)}
+#lab10 .labMetrics b{display:block;color:var(--ink);font-size:clamp(18px,1.55vw,22px);letter-spacing:-.03em;margin-top:3px}
+#lab10 .labCharts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(435px,100%),1fr));gap:12px}
+#lab10 figure{min-width:0;border:1px solid var(--line);padding:14px 12px;border-radius:9px}
+#lab10 figcaption{font-size:14px;font-weight:640}
+#lab10 figure span{display:inline-flex;align-items:center;gap:5px;margin:7px 10px 8px 0;font-size:12px;color:var(--muted)}
+#lab10 figure span:before{content:"";background:var(--swatch);width:8px;height:8px;border-radius:50%}
+#lab10 figure svg{width:100%;height:auto;display:block}
+#lab10 figure text{fill:var(--muted);font-size:13px;font-family:inherit}
+#lab10 details{margin-top:14px;padding:11px 0 0;border-top:1px solid var(--line)}
+#lab10 summary{font-size:13px;font-weight:600;cursor:pointer;color:var(--text)}
+#lab10 .scroll{overflow:auto;max-height:365px;margin-top:12px}
+#lab10 table{white-space:nowrap;text-align:right;width:100%;min-width:0}
+#lab10 th{position:sticky;top:0;z-index:1;background:var(--shade)}
+#lab10 :is(td,th){text-align:right;padding:9px;font-size:13px}
+#lab10 :is(td,th):first-child{text-align:left}
+#lab10 td span{padding:3px 6px;border-radius:4px;display:block}
+@media(max-width:620px){
+ #lab10 .labForm{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #lab10 .labMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #lab10 .labMetrics>div{padding:10px}
+ #lab10 figure{padding:10px 4px}
+ #lab10 figure text{font-size:15px}
+ #lab10 :is(select,input:not([type=checkbox])){font-size:14px}
+}
+
+
+#lab10 .labBars>div{margin-top:11px;display:grid;grid-template-columns:minmax(40px,96px) minmax(40px,1fr) 71px;align-items:center;gap:9px;font-size:12px}
+#lab10 .labBars span{display:block;margin:0}
+#lab10 .labBars span:before{display:none}
+#lab10 .labBars i{height:13px;background:var(--shade);position:relative;border-radius:3px}
+#lab10 .labBars b{position:absolute;top:1px;height:11px;background:var(--accent);border-radius:2px}
+#lab10 .labBars strong{text-align:right;font-weight:530}
+#lab10 details .labBars{margin-top:12px}
