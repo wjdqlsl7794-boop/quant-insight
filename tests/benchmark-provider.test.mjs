@@ -1,0 +1,175 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readKrxRows} from '../feed.mjs'
+import {buildBenchmark,benchmarkProvider} from '../benchmark-provider.mjs'
+
+const date = '2026-12-30', epoch = Date.parse('2027-01-01T08:00:00Z')
+function fixture() {
+  const daily = [], master = []
+  for (let i=1; i<=701; i++) {
+    const code = i===701 ? '0120G0' : String(i).padStart(6,'0')
+    const count = 10+i
+    daily.push({BAS_DD:'20261230', ISU_CD:code, MKT_NM:'KOSPI', TDD_CLSPRC:'200', LIST_SHRS:String(count),
+      MKTCAP:(count*200).toLocaleString('en-US'), ACC_TRDVOL:i===1 ? '0':'100'})
+    master.push({ISU_SRT_CD:code, ISU_CD:'KR7'+code+'001', ISU_ABBRV:'종목'+i, MKT_TP_NM:'KOSPI', LIST_DD:'1990/12/01',
+      SECUGRP_NM:'주권', KIND_STKCERT_TP_NM:'보통주', LIST_SHRS:String(count)})
+  }
+  master[20].LIST_DD = '20261230'
+  master[99].KIND_STKCERT_TP_NM = '종류주권'
+  master[10].SECUGRP_NM = '부동산투자회사'
+  return {date,masterDate:date,daily,master,retrievedAt:new Date(epoch).toISOString()}
+}
+
+test('exact dated common stock weights, newly listed and suspended issues, explicit exclusions, stable ID', ()=>{
+  const data = fixture()
+  const result = buildBenchmark(data)
+  assert.equal(result.source_row_count,701)
+  assert.equal(result.master_row_count,701)
+  assert.equal(result.universe_count,699)
+  assert.equal(result.weight_sum,100)
+  assert.equal(result.total_market_cap_krw,result.rows.reduce((s,r)=>s+r.market_cap_krw,0))
+  assert.ok(result.rows.some(r=>r.code==='0120G0'))
+  assert.ok(result.rows.some(r=>r.code==='000001' && r.market_cap_krw===2200))
+  assert.ok(result.rows.some(r=>r.code==='000021'))
+  assert.deepEqual(result.excluded,[{code:'000011',reason:'NON_EQUITY_GROUP'},{code:'000100',reason:'NON_COMMON_CLASS'}])
+  assert.ok(Math.abs(result.rows.reduce((s,r)=>s+r.weight_pct,0)-100) < 1e-8)
+  assert.equal(buildBenchmark({...data,daily:data.daily.reverse(),master:data.master.reverse()}).snapshot_id,result.snapshot_id)
+  data.daily[0].TDD_CLSPRC = 400
+  data.daily[0].MKTCAP = 400*Number(data.daily[0].LIST_SHRS)
+  assert.notEqual(buildBenchmark(data).snapshot_id,result.snapshot_id)
+})
+
+for (const [name,modify,reason] of [
+  ['empty master',f=>{f.master=[]},'SOURCE_DATE_UNAVAILABLE'],
+  ['truncated source',f=>{f.daily.length=f.master.length=100},'INCOMPLETE_SOURCE_COVERAGE'],
+  ['missing master code',f=>{f.master.pop()},'UNIVERSE_MISMATCH'],
+  ['extra master and missing matching code',f=>{f.master[42].ISU_SRT_CD='900000'},'UNIVERSE_MISMATCH'],
+  ['duplicate',f=>{f.daily[42].ISU_CD=f.daily[21].ISU_CD},'DUPLICATE_STOCK_CODE'],
+  ['numeric code',f=>{f.daily[1].ISU_CD=2},'INVALID_STOCK_CODE'],
+  ['date contaminated',f=>{f.daily[23].BAS_DD='20261229'},'SOURCE_DATE_MISMATCH'],
+  ['master dated request different',f=>{f.masterDate='2026-12-31'},'SOURCE_DATE_MISMATCH'],
+  ['master response date conflicting',f=>{f.master[0].BAS_DD='20261231'},'SOURCE_DATE_MISMATCH'],
+  ['incorrect market',f=>{f.master[1].MKT_TP_NM='KOSDAQ'},'SOURCE_MARKET_MISMATCH'],
+  ['future listing',f=>{f.master[1].LIST_DD='2027/01/01'},'INVALID_LISTING_DATE'],
+  ['impossible listing',f=>{f.master[1].LIST_DD='20260230'},'INVALID_LISTING_DATE'],
+  ['unknown class',f=>{f.master[1].KIND_STKCERT_TP_NM='unknown'},'UNCLASSIFIED_SECURITY'],
+  ['unknown group',f=>{f.master[1].SECUGRP_NM='unknown'},'UNCLASSIFIED_SECURITY'],
+  ['share conflict',f=>{f.master[1].LIST_SHRS='11'},'SHARE_COUNT_CONFLICT'],
+  ['suspended without close',f=>{f.daily[0].TDD_CLSPRC='0'},'INVALID_REGULAR_CLOSE'],
+  ['million won or unit mismatch',f=>{f.daily[1].MKTCAP=1},'CAP_UNIT_OR_VALUE_CONFLICT'],
+  ['overlong name',f=>{f.master[1].ISU_ABBRV='A'.repeat(161)},'INVALID_ISSUE_NAME'],
+  ['missing cap',f=>{delete f.daily[1].MKTCAP},'INVALID_MARKET_CAP'],
+  ['out of safe numeric range',f=>{f.daily[1].MKTCAP='123456789123456789'},'INVALID_MARKET_CAP'],
+]) {
+  test('rejects '+name,()=>{
+    const f = fixture()
+    modify(f)
+    assert.throws(()=>buildBenchmark(f),e=>e.benchmarkReason===reason)
+  })
+}
+
+const token = 'q'.repeat(40), auth = 'Bearer '+token
+function harness({env={},clock=()=>epoch,fetchRows,readCachedMarket=()=>({snapshot:{asOf:date}})}={}) {
+  const f = fixture(), calls=[]
+  const provider = benchmarkProvider({env:{KRX_API_KEY:'example-krx-key', BENCHMARK_SERVICE_TOKEN:token,
+    KRX_BENCHMARK_LICENSE_SCOPE:'OWNER_SNAPSHOT_TRANSFER_STORAGE_DISPLAY',...env},clock,readCachedMarket,
+    fetchRows: fetchRows ?? (async(_,key,day,ep)=>{
+      assert.equal(key,'example-krx-key')
+      calls.push({day,ep})
+      return ep==='stk_bydd_trd' ? f.daily : f.master
+    })})
+  return {f,calls,call:(route='snapshot',query='date='+date,credential=auth,method='GET')=>
+    provider(method,'/api/benchmark/'+route,new URLSearchParams(query),credential)}
+}
+
+test('requires dedicated token and explicit use scope before any archive or source access',async()=>{
+  const h=harness()
+  assert.equal((await h.call('snapshot','date='+date,'')).status,401)
+  assert.equal((await h.call('history','','Bearer PORT_PASSWORD')).status,401)
+  assert.equal((await h.call('snapshot','date='+date,auth,'POST')).status,405)
+  for(const env of [{BENCHMARK_SERVICE_TOKEN:''},{PORT_PASSWORD:token},{KRX_API_KEY:token}]) {
+    const other=harness({env})
+    assert.equal((await other.call()).body.reason,'BENCHMARK_AUTH_NOT_CONFIGURED')
+    assert.equal(other.calls.length,0)
+  }
+  const scope=harness({env:{KRX_BENCHMARK_LICENSE_SCOPE:'OWNER_DERIVED_WEIGHTS'}})
+  assert.equal((await scope.call()).status,403)
+  assert.equal((await scope.call()).body.reason,'LICENSE_SCOPE_UNVERIFIED')
+  assert.equal(scope.calls.length,0)
+  assert.equal(h.calls.length,0)
+  assert.equal(await h.call('health',''),null)
+})
+
+test('no earlier-day fallback, early live session, future, alias, duplicate, malformed date or arbitrary URL',async()=>{
+  const h=harness({clock:()=>Date.parse('2026-12-30T06:59:59Z')})
+  assert.equal((await h.call()).body.reason,'SESSION_NOT_CLOSED')
+  assert.equal((await h.call('snapshot','date=2026-12-31')).body.reason,'SESSION_NOT_CLOSED')
+  for(const query of ['', 'date=2026-02-29','date='+date+'&date='+date,'url=https://example.com','date=20261230'])
+    assert.equal((await h.call('snapshot',query)).status,400)
+  assert.equal(h.calls.length,0)
+  assert.equal((await h.call('latest','date='+date)).status,400)
+  const next=harness({readCachedMarket:()=>({snapshot:null})})
+  assert.equal((await next.call('latest','')).body.reason,'LATEST_DATE_UNAVAILABLE')
+  assert.equal((await next.call('snapshot','date=2026-12-29')).body.reason,'SOURCE_DATE_MISMATCH')
+})
+
+test('collapses concurrent dated reads, validates private summary, readback and process-scoped history',async()=>{
+  const h=harness()
+  const [a,b]=await Promise.all([h.call(),h.call('constituents')])
+  assert.equal(a.status,200)
+  assert.equal(a.body.snapshot_id,b.body.snapshot_id)
+  assert.deepEqual(h.calls,[{day:'20261230',ep:'stk_bydd_trd'},{day:'20261230',ep:'stk_isu_base_info'}])
+  const summary=(await h.call('validation')).body
+  assert.equal(summary.rows,undefined)
+  assert.equal(summary.excluded_count,2)
+  assert.equal((await h.call('latest','')).body.snapshot_id,a.body.snapshot_id)
+  const history=(await h.call('history','')).body
+  assert.equal(history.scope,'PROCESS_CACHE')
+  assert.equal(history.runs.length,1)
+  assert.equal(history.runs[0].snapshot_id,a.body.snapshot_id)
+  assert.equal(h.calls.length,2)
+})
+
+test('denied or delayed source is reported without key or raw response; short retry window',async()=>{
+  let now=epoch,requests=0
+  const h=harness({clock:()=>now, fetchRows:async()=>{
+    requests++
+    throw Object.assign(new Error('secret-reflected-response'),{code:'AUTH'})
+  }})
+  const failed=await h.call()
+  assert.equal(failed.body.reason,'KRX_API_AUTH')
+  assert.doesNotMatch(JSON.stringify(failed),/secret-reflected-response/)
+  await h.call()
+  assert.equal(requests,2)
+  now+=60_001
+  await h.call()
+  assert.equal(requests,4)
+})
+
+test('refreshed same-day price conflicts are not silently overwritten',async()=>{
+  let now=epoch
+  const h=harness({clock:()=>now})
+  assert.equal((await h.call()).status,200)
+  h.f.daily[0].TDD_CLSPRC=250
+  h.f.daily[0].MKTCAP=250*Number(h.f.daily[0].LIST_SHRS)
+  now+=600_001
+  assert.equal((await h.call()).body.reason,'SOURCE_REVISION_DETECTED')
+})
+
+test('same-day existing KRX market cache can independently reject a differing universe',async()=>{
+  const h=harness({readCachedMarket:()=>({snapshot:{asOf:date,source:'KRX',stocks:[{market:'KOSPI',code:'000001'}]}})})
+  assert.equal((await h.call()).body.reason,'CACHED_MARKET_COVERAGE_CONFLICT')
+})
+
+test('exact-day private collector rejects changed or paginated KRX response envelopes',async()=>{
+  const feed=body=>async(url,options)=>{
+    const u=new URL(url)
+    assert.equal(u.origin,'https://data-dbg.krx.co.kr')
+    assert.deepEqual([...u.searchParams],[['basDd','20261230']])
+    assert.equal(options.redirect,'error')
+    return new Response(JSON.stringify(body))
+  }
+  for (const data of [{OutBlock_1:[],nextCursor:'page2'}, {OutBlock_1:[],respCode:'429'}])
+    await assert.rejects(readKrxRows(feed(data),'demo','20261230','stk_isu_base_info',{fullTable:true}),e=>e.code==='SCHEMA')
+  assert.deepEqual(await readKrxRows(feed({OutBlock_1:[]}),'demo','20261230','stk_isu_base_info',{fullTable:true}),[])
+})

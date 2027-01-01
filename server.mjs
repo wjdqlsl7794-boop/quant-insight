@@ -10,6 +10,8 @@ import {readFile} from 'node:fs/promises'
 import {createHmac, timingSafeEqual} from 'node:crypto'
 import {loadMarket} from './feed.mjs'
 import {marketStore} from './market-store.mjs'
+import {benchmarkApi} from './benchmark-status.mjs'
+import {benchmarkProvider} from './benchmark-provider.mjs'
 import {insightsStore} from './insights.mjs'
 import {openFeed} from './open-feed.mjs'
 
@@ -58,6 +60,8 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
   const loginReady = pass.trim().length >= 16 && !['KRX_API_KEY','DATA_GO_KR_KEY','CUSTOMS_API_KEY','FRED_API_KEY',
     'ECOS_API_KEY','BOK_API_KEY','DART_API_KEY','OPEN_DART_API_KEY','OPENDART_API_KEY'].some(name=>pass.trim()===env[name]?.trim())
   const store = await marketStore({load, directory: env.DATA_DIR})
+  const benchmark = benchmarkApi(() => store.peek())
+  const privateBenchmark = benchmarkProvider({env, readCachedMarket:() => store.peek()})
   const failures = new Map()
   let pulse,requests=[]
   async function riskNow(){
@@ -80,6 +84,10 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
     try {
       const {pathname:path,searchParams} = new URL(req.url, 'http://localhost')
       const {method,headers} = req
+      if (path.startsWith('/api/benchmark/')) {
+        const reply = await privateBenchmark(method, path, searchParams, headers.authorization) ?? benchmark(method, path, searchParams)
+        return json(reply.status, reply.body)
+      }
       if (method === 'GET' && path === '/healthz') return json(200,{ok:true})
       if (['GET','HEAD'].includes(method) && publicFiles.has(path)) {
         const [file,mime] = publicFiles.get(path)

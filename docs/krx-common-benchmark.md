@@ -1,0 +1,13 @@
+# KRX common-stock market-cap benchmark
+
+The existing Render service reads the KOSPI daily trading and issue master endpoints with its existing KRX key. Both requests carry the same basDd. Daily rows must contain that date, and the two complete six-character code sets must match. The master API supplies its as-of date through the request. A same-date KRX universe from the existing QuantPort cache, when present, provides an additional code-coverage check.
+
+KRX_COMMON_V1 includes KOSPI issues classified by KRX as 주권 and 보통주, including newly listed issues from their listing date and halted shares with a valid KRX closing valuation. Name and ticker suffix never determine eligibility. Preferred classes and separately identified investment vehicles (including REITs) are excluded. A SPAC classified by KRX as an ordinary 주권 is included, while a separately classified acquisition vehicle is excluded. A delisted issue absent from both exact-date files does not enter the universe. Missing valuation, unknown classification or disagreeing code sets prevent publication.
+
+Each weight is the issue’s full market capitalization in KRW divided by total eligible capitalization, expressed as percent. The full cap must equal KRX closing price times same-date listed shares. This methodology uses neither a free-float adjustment nor an index divisor. The independent benchmark is separate from the historical FnGuide benchmark and the KOSPI index return.
+
+## Operating access
+
+GET /api/benchmark/health and /status are legacy public metadata diagnostics. Other benchmark routes require a dedicated server-to-server Authorization Bearer token in BENCHMARK_SERVICE_TOKEN. They require KRX_BENCHMARK_LICENSE_SCOPE=OWNER_SNAPSHOT_TRANSFER_STORAGE_DISPLAY only after the institution has confirmed its rights to transfer and store the dated code, name, market cap and weight in the private Sites database and to display permitted derived results to the Owner. Regular QuantPort login cookies and the KRX key cannot authorize benchmark consumption. Keep the service token in both server secret stores.
+
+GET /api/benchmark/snapshot?date=YYYY-MM-DD and /constituents with the same date return the fully validated snapshot. GET /api/benchmark/validation?date=YYYY-MM-DD returns its counts, dates, totals and ID. GET /api/benchmark/latest uses the latest known source or validated date. Use an explicit date to reconcile a confirmed MP. GET /api/benchmark/history returns at most 64 process-local collection attempts. The consumer owns durable validated-history storage and conflict checks. The Render cache is bounded and expires. An unavailable upstream date never selects a different session to fill the requested date.

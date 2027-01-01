@@ -47,6 +47,9 @@ export async function marketStore({ load, directory, clock = () => new Date() })
   }
 
   return {
+    peek() {
+      return {snapshot, error}
+    },
     async get(force = false) {
       const now = clock(), t = now.getTime()
       const due = !snapshot || Date.parse(snapshot.fetchedAt) < slot(now)
