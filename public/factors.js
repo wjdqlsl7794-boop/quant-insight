@@ -1,5 +1,5 @@
 import {localFactors,publicSpread} from './style-lab.js'
-import {makeBatch} from './factor-csv.js'
+import {mountStudy} from './study-view.js'
 import {openStore} from './factor-store.js'
 import {FACTORS,analyze,compareMonthly} from './factor-stats.js'
 
@@ -48,7 +48,7 @@ let store,frequency='monthly',period='1Y',model,weight='vw'
 const pairs={},desk=localFactors($('#factorDesk'))
 function applyWeight(w){
   if(w==='ew' && !Object.values(pairs).some(p=>p.ew.length)){
-    message('동일가중 열이 있는 KoreaFactors 원본을 다시 가져오세요.',true)
+    message('동일가중 보관 자료가 없습니다.',true)
     return
   }
   weight=w
@@ -85,11 +85,6 @@ const colors=['var(--chart-ink,#344e91)','light-dark(#008678,#49c7b5)',
   'light-dark(#c3435f,#ff889b)','light-dark(#1286c6,#66d5ff)']
 const color=code=>colors[FACTORS.indexOf(code)]
 const full=rows=>rows.filter(row=>FACTORS.every(code=>Number.isFinite(row[code])))
-function importer(open) {
-  $('#importer').hidden=!open
-  $('#manage').setAttribute('aria-expanded',String(open))
-}
-$('#manage').onclick=()=>importer($('#importer').hidden)
 const message=(text,error=false)=>{
   $('#alert').textContent=text
   $('#alert').className=error?'error':''
@@ -165,7 +160,7 @@ function render(){
   }
   const m=model, target=period==='ALL'?'전체':period==='1Y'?'12M':period
   $('#basis').textContent=d.asOf+' 기준'
-  $('#updated').textContent='마지막 가져오기 '+kst(d.collected_at)+' KST · '+fmt(d.count)+'건 · 공통 시작일 '+(d.complete[0]?.date??'자료 부족')
+  $('#updated').textContent='기기 저장일 '+kst(d.collected_at)+' KST · '+fmt(d.count)+'건 · 공통 시작일 '+(d.complete[0]?.date??'자료 부족')
   $('#ranked').textContent=target+' · '+(frequency==='daily'?'일별 복리':'월별 공표값')+' 순위'
   const horizons=available.filter(w=>frequency==='daily'||w!=='1M')
   table('#latest',['팩터','순위',frequency==='daily'?'최근 1일':'최근 월',...horizons.map(w=>w==='1Y'?'12M':w)],
@@ -323,22 +318,12 @@ new ResizeObserver(([entry])=>{
   if (w && w!==previousWidth) {previousWidth=w;renderPlot()}
 }).observe($('#plot'))
 
-function resultText(entry){
-  return entry.status==='error'?entry.error:
-    '신규 '+fmt(entry.added)+' · 수정 '+fmt(entry.revised)+' · 동일 '+fmt(entry.unchanged)+'개 관측일'
-}
 async function loadLocal(){
   for(const freq of ['daily','monthly']){
     const s=await store.readPanel(freq)
-    const info=$('#'+freq+'Info')
-    if(!s.vw.length) {info.textContent='저장된 파일 없음';continue}
-    pairs[freq]=s
-    info.textContent=s.firstDate+' – '+s.asOf+' · '+'시총 '+fmt(s.counts.vw)+'건 · 동일 '+fmt(s.counts.ew)+'건'
+    if(s.vw.length)pairs[freq]=s
   }
-  const logs=await store.logs()
-  $('#log').replaceChildren(...logs.map(l=>el('p',kst(l.collected_at)+' KST · '+names[l.frequency]+' · '+resultText(l))))
-  $('#logbox').hidden=!logs.length
-  applyWeight(Object.values(pairs).some(p=>p[weight].length)?weight:'vw')
+  applyWeight('vw')
 }
 function audit(){
   if (data.daily && data.monthly) {
@@ -348,55 +333,14 @@ function audit(){
       el('p','같은 최종 관측일을 가진 '+fmt(report.months)+'개월 · '+fmt(report.months*activeCodes().length)+'건 비교 · 1bp 초과 '+fmt(report.details.filter(d=>activeCodes().includes(d.code)).length)+'건 · 제외 '+report.skipped+'개월'),
       el('p','두 주기는 독립적으로 산출됩니다. 일별 복리와 월별 공표값의 차이는 진단용이며 공표값을 대체하지 않습니다. 월 안의 모든 거래일이 포함된 원본을 사용하세요.'),
       ...big.map(d=>el('p',d.date+' · '+d.code+'　일별 복리 '+pct(d.dailyCompound)+'　월별 공표 '+pct(d.monthlyReturn)+'　차이 '+num(d.diff*10000)+'bp')))
-  } else $('#auditText').textContent='일별·월별 파일을 모두 가져오면 기준월별 수익률을 대조합니다.'
+  } else $('#auditText').textContent='일별·월별 공통 관측치 부족으로 대조를 보류했습니다.'
 
 }
-const input=$('#factorFiles'),pick=$('#pickFactors')
-pick.onclick=()=>input.click()
-input.onchange=async()=>{
-  const files=[...input.files]
-  input.value=''
-  if (!files.length) return
-  if(files.length>2) {message('일별 1개, 월별 1개까지 함께 선택할 수 있습니다.',true);return}
-  pick.disabled=$('#manage').disabled=true
-  message('원본의 날짜, 주기, 수익률과 중복을 확인하고 있습니다.')
-  const results=[],seen=new Set()
-  let failed=false
-  try {
-    for(const file of files) {
-      let freq='unknown'
-      try {
-        if(!file.size || file.size>24*1024*1024 || !/\.csv$/i.test(file.name))
-          throw Error('24MB 이하의 원본 CSV를 선택하세요.')
-        const text=await file.text()
-        freq=text.startsWith('date,')?'daily':text.startsWith('eom,')?'monthly':'unknown'
-        if(freq==='unknown') throw Error('팩터 수익률 CSV의 첫 열은 date 또는 eom이어야 합니다.')
-        if(seen.has(freq)) throw Error('같은 주기의 두 번째 파일을 제외했습니다.')
-        seen.add(freq)
-        const batch=makeBatch(text,freq,file)
-        const result=await store.save(batch)
-        results.push(names[freq]+' · '+resultText(result))
-        if (files.length===1) frequency=freq
-      } catch(error) {
-        failed=true
-        const reason=error.name==='QuotaExceededError'?'브라우저 저장 공간이 부족합니다.':error.message
-        results.push(names[freq]+' · '+reason)
-        await store.logFailure(freq,reason).catch(()=>{})
-      }
-    }
-    await loadLocal()
-    importer(failed)
-    message(results.join(' / '),failed)
-  } catch {message('로컬 저장소를 읽을 수 없습니다. 저장소 설정을 확인하고 다시 열어 주세요.',true)}
-  finally {pick.disabled=$('#manage').disabled=false}
-}
-
 async function init(){
   try {
     store=await openStore()
     await loadLocal()
-    importer(false)
-    pick.disabled=false
+
   } catch {
     message('팩터 자료를 열려면 이 사이트의 브라우저 저장소 사용을 허용하세요.',true)
     $('#blank').hidden=false
@@ -404,4 +348,5 @@ async function init(){
     publicSpread($('#spread'))
   }
 }
+mountStudy($('#longStudy'),true)
 init()

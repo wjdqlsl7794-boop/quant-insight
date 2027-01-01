@@ -3,7 +3,7 @@ import {forLedger,validateArchive,windowOf} from '../archive.mjs'
 const service='https://port-kr-market.onrender.com'
 const repo='wjdqlsl7794-boop/quant-insight'
 const branch='port-observations'
-async function collect(path){
+export async function collect(path){
   for(let n=0;n<3;n++){
     try{
       const r=await fetch(service+path,{signal:AbortSignal.timeout(98000),redirect:'error',headers:{Accept:'application/json'}})
@@ -42,7 +42,7 @@ export function assertCoverage(old,next){
     preserve(old.macro[id]?.series??[],next.macro[id]?.series??[],'month',Infinity,'model '+id)
   }
 }
-async function store(x){
+export async function store(x){
   const url='https://api.github.com/repos/'+repo+'/contents/latest.json'
   const headers={Authorization:'Bearer '+process.env.GITHUB_TOKEN,Accept:'application/vnd.github+json'}
   const r=await fetch(url+'?ref='+branch,{headers,redirect:'error'})
@@ -57,13 +57,14 @@ async function store(x){
     const old=JSON.parse(Buffer.from(file.content,'base64').toString())
     if(!validateArchive(old))throw Error('Invalid existing edition')
     assertCoverage(old,x)
-    if(old.checkedAt===x.checkedAt)return console.log('Already published',old.run.id)
+    if(old.checkedAt===x.checkedAt)return false
   }
   const content=Buffer.from(JSON.stringify(x)).toString('base64')
   const saved=await fetch(url,{method:'PUT',headers:{...headers,'Content-Type':'application/json'},redirect:'error',
     body:JSON.stringify({branch,content,sha:file.sha,message:'QuantPort '+x.run.id+' KST · '+x.market.asOf+' [skip ci]'})})
   if(!saved.ok)throw Error('Archive update failed '+saved.status)
   console.log('Saved version',(await saved.json()).commit.sha)
+  return true
 }
 if(process.argv[1]?.endsWith("publish.mjs")){
   if(process.env.GITHUB_REPOSITORY!==repo||process.env.GITHUB_REF!=='refs/heads/main')throw Error('Wrong repository or ref')

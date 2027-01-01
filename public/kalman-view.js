@@ -130,7 +130,7 @@ function plane(rows){
 }
 
 function contributions(row){
-  const names=['경기선행지수','코스피 수익률','반도체 수출 전년비','국고채 3년 − CD 91일']
+  const names=['경기선행지수','코스피 수익률','반도체 수출금액지수 전년비','국고채 3년 − CD 91일']
   if(!row?.z||row.z.length!==4)return ''
   const lim=Math.max(.1,...row.z.map(Math.abs))
   return '<div class="kfContrib">'+row.z.map((z,i)=>{
@@ -139,6 +139,12 @@ function contributions(row){
   }).join('')+'</div>'
 }
 
+function transitionTable(rows,title){
+  return '<div><h3>'+title+'</h3>'+table(title,['직전월 →',...Object.keys(phases).map(tag),'쌍'],rows.map(({from,n,cells})=>[
+    tag(from),...cells.map(({share,to,count})=>share===null?'N/A':
+      '<span class="kfChance" title="'+count+' / '+n+'건" style="background:color-mix(in srgb,'+paint(to)+' '+(share*28)+'%,transparent)">'+fixed(100*share,1)+'%</span>'),n
+  ]))+'</div>'
+}
 function checks(d,revisions){
   const rows=[d.baseline,d.state],study=d.study
   const frequencies=table('판정 빈도와 지속 기간',['구분',...Object.values(phases),'판정월','전환 횟수','연평균 전환','평균 지속'],rows.map((row,i)=>[
@@ -157,16 +163,18 @@ function checks(d,revisions){
   }
   const revisionsTable=revisions?.length?'<details><summary>원지수 개정 이력　'+revisions.length+'건</summary>'+
     table('원지수 개정',['확인 시각 UTC','대상 월','개정 전','개정 후'],revisions.toReversed().map(x=>[safe(x.checkedAt?.slice(0,16).replace('T',' ')),safe(x.month),val(x.before),val(x.after)]))+'</details>':''
-  const scores=study.rows.length?table('전진 검증 오차',['검증 구간','검증월','직전 원값','고정 반감기','초기 추정','확장 추정'],[
-    [study.rows[0].month+' ~ '+study.rows.at(-1).month,study.rows.length+'개월',...['raw','fixed','initial','expanding'].map(key=>fixed(study.rmse[key],4))]]):note('연속 '+(TRAIN_MONTHS+1)+'개월부터 검증합니다.')
-  return '<details class="termCard kfChecks"><summary>국면 전환 및 모형 검증　<span>연평균 '+fixed(d.baseline.perYear)+' → '+fixed(d.state.perYear)+'회 · 판정 일치 '+d.matched+' / '+d.common+'개월</span></summary>'+
+  const scores=study.rows.length?table('전진 검증 오차',['검증 구간','검증월','직전 원값','고정 반감기','초기 추정','확장 추정','이동 추정'],[
+    [study.rows[0].month+' ~ '+study.rows.at(-1).month,study.rows.length+'개월',...['raw','fixed','initial','expanding','rolling'].map(key=>fixed(study.rmse[key],4))]]):note('연속 '+(TRAIN_MONTHS+1)+'개월부터 검증합니다.')
+  return '<details class="termCard kfChecks"><summary>국면 전환 및 모형 검증　<span>연평균 '+fixed(d.baseline.perYear)+' → '+fixed(d.state.perYear)+'회 · 판정 일치 '+d.matched+' / '+d.common+'개월'+(d.common?' ('+fixed(100*d.matched/d.common,1)+'%)':'')+'</span></summary>'+
+    '<div class="kfTransitions">'+transitionTable(d.matrices[0],'원지수 · 국면 전이 확률')+transitionTable(d.matrices[1],'칼만 · 국면 전이 확률')+'</div>'+
+    note('각 행은 직전월 국면, 열은 다음 관측월 국면입니다. 연속 두 달이 모두 분류된 사례의 비율입니다. 대각선은 같은 국면이 유지된 비율입니다. 각 행의 표본 수가 작아 향후 확률로 해석하기 어렵습니다.')+
     '<h3>전체 관측월의 국면별 빈도</h3>'+frequencies+note('연평균 전환은 전환 횟수를 연속 판정월 쌍으로 나눠 12를 곱합니다. 평균 지속은 진행 중 구간을 포함한 개월 수입니다.')+
     detail(d.transitions,'국면 전환 시점')+detail(d.turns,'원지수 방향 전환 시점',true)+
     note('원지수가 그 상태를 유지하는 동안 칼만이 같은 상태에 진입한 경우만 비교합니다. 방향 전환은 전월차의 부호 변화입니다. 공식 경기 정점·저점 대비 시차는 확인되지 않았습니다.')+
     '<h3>반감기별 민감도</h3>'+sensitive+note('한국 연구 모형은 반감기 2개월을 고정합니다. 첫 달, 결측 뒤 첫 달, 수준 또는 전월차가 0인 달은 국면을 부여하지 않습니다.')+
     '<h3>표본 외 전진 검증 · 다음 달 원지수 예측 오차</h3>'+scores+
-    note('최신 개정 자료에서 한 달 앞 원지수의 평균제곱근오차(RMSE)를 비교합니다. 작을수록 예측 오차가 적습니다. 초기 추정은 첫 24개월에, 확장 추정은 직전 월까지의 자료에 반감기 후보를 맞춥니다. 평가 결과로 연구 기준을 바꾸지 않습니다.')+
-    note('발표 당시 자료와 최초 공개 시점이 없어 공표 이후 투자성과는 검증하지 않았습니다. 원지수가 개정되면 해당 월부터 다시 계산합니다.')+revisionsTable+'</details>'
+    note('최신 개정 자료에서 한 달 앞 원지수의 평균제곱근오차(RMSE)를 비교합니다. 작을수록 예측 오차가 적습니다. 초기 추정은 첫 24개월, 확장 추정은 직전 월까지 전체, 이동 추정은 직전 24개월 안의 23개 오차로 반감기를 선택합니다. 모두 신호일 이후의 자료를 제외합니다.')+
+    note('새 자료의 최초 공표 시점과 당시 원본을 확인할 수 없어 투자성과를 판단하지 않았습니다. 개정 시 해당 월부터 다시 계산합니다. 공표 당시 검증이 끝날 때까지 한국 원지수를 기준으로 유지합니다.')+revisionsTable+'</details>'
 }
 
 export function renderKalman(element,rawRows,indexMonths,revisions=[]){
@@ -183,7 +191,7 @@ export function renderKalman(element,rawRows,indexMonths,revisions=[]){
   const root=document.createElement('div')
   root.className='kfDesk'
   element.append(root)
-  const state={mode:previous?.mode??'kalman',span:previous?.span??0}
+  const state={mode:previous?.mode??'raw',span:previous?.span??0}
   views.set(element,state)
   const $=s=>root.querySelector(s)
   const figure=(r,name,summary,ink)=>'<div><span style="--kfInk:var(--'+ink+')">'+name+'</span><strong>'+val(r.level)+'</strong>'+
@@ -194,7 +202,7 @@ export function renderKalman(element,rawRows,indexMonths,revisions=[]){
     '<div class="kfKeys">'+Object.keys(phases).map(p=>'<span style="--kfInk:'+paint(p)+'">'+label(p)+'</span>').join('')+'<small>음영은 이동 경로의 선택 모형 기준</small></div></section>'+
     '<section class="termCard"><div class="termHead"><h2>국면 이동 경로</h2><div class="kfTools">'+buttons('kfmode',[['raw','원지수'],['kalman','칼만']],state.mode)+save('plane','이동 경로')+'</div></div>'+
     '<div class="kfPlane"></div><div class="kfPast"></div></section></div>'+
-    '<section class="termCard kfInputs"><div class="termHead"><h2>원지수 기여도</h2><span class="kfNote">각 변수 Z × 25% · 필터 적용 전</span></div><div class="kfBars"></div></section>'+
+    '<section class="termCard kfInputs"><div class="termHead"><h2>원지수 기여도</h2><span class="kfNote">각 변수 Z × 25% · 필터 적용 전</span></div><div class="kfBars"></div><p class="kfNote">OECD · 한국주식데이터 · 한국은행 ECOS　/　36개월 표준화 · 공개 4변수 모형 · 선행 EPS 제외</p></section>'+
     checks(d,revisions)
   const chart=$('.kfHistory')
   let mini=chart.clientWidth<535
@@ -230,7 +238,7 @@ export function renderKalman(element,rawRows,indexMonths,revisions=[]){
     const available=Math.max(rawRows.length,market.close.size)
     const spans=[12,24,0].filter(n=>n<available).map(n=>[n,n?n+'M':'전체'])
     $('[data-kfperiod]').innerHTML=buttons('kfperiod',spans,state.span)
-    chart.innerHTML=plot.svg
+    chart.innerHTML=plot.svg+'<div class="kfNote">'+plot.rows[0].month+' ~ '+plot.rows.at(-1).month+' · 지수 수준 · 한국주식데이터 / ECOS / OECD</div>'
     const svg=$('[data-kfplot=history]')
     const track=e=>{
       const rect=svg.getBoundingClientRect()

@@ -466,7 +466,7 @@ export function publicSpread(root){
   let w='vw',selected='규모',period='1W',view='net'
   const {styles}=publicSnapshot()
   const draw=()=>{
-    const pairs=publicPairs(styles,w)
+    const pairs=publicPairs(styles,w).filter(p=>p.label!=='단기 반전')
     const title=head('한국 주식 롱숏',group(modes,w,v=>{w=v;draw()},'공개 롱숏 포트폴리오 가중 방식'))
     title.classList.add('tools')
     const board=section()

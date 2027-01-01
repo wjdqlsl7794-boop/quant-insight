@@ -40,6 +40,21 @@ export function kalmanSeries(rawRows,halfLife=HALF_LIFE){
   })
 }
 
+// Only adjacent pairs with both labels known count as transitions.
+export function transitionMatrix(rows){
+  const keys=['Recovery','Expansion','Slowdown','Contraction']
+  const counts=keys.map(()=>keys.map(()=>0))
+  for(const [i,r] of rows.entries()){
+    if(!contiguous(rows[i-1],r))continue
+    const prev=keys.indexOf(rows[i-1].regime),next=keys.indexOf(r.regime)
+    if(prev>=0&&next>=0)counts[prev][next]++
+  }
+  return keys.map((from,i)=>{
+    const n=counts[i].reduce((s,c)=>s+c,0)
+    return {from,n,cells:keys.map((to,j)=>({to,count:counts[i][j],share:n?counts[i][j]/n:null}))}
+  })
+}
+
 export function regimeSummary(rows){
   const counts={Recovery:0,Expansion:0,Slowdown:0,Contraction:0}
   let n=0,segments=0,transitions=0,pairs=0
@@ -86,24 +101,33 @@ export function transitionDelays(raw,filtered,turns=false){
 // performance claims. Each contiguous segment has a distinct training period.
 export function forecastStudy(raw,candidates=sensitivitySteps.map(h=>kalmanSeries(raw,h))){
   const rows=[]
-  let start=0,sse,trained
+  let start=0,sse,trained,window
   for(const [i,r] of raw.entries()){
     if(!contiguous(raw[i-1],r)){
       start=i
       sse=candidates.map(()=>0)
+      window=[]
       continue
     }
     if(i-start>=TRAIN_MONTHS){
       const best=sse.indexOf(Math.min(...sse))
       if(i-start===TRAIN_MONTHS)trained=best
+      // Same causal states as the expanding comparison. Only parameter
+      // selection rolls, using the 23 errors within the last 24 observations.
+      const loss=candidates.map((_,k)=>window.reduce((sum,r)=>sum+r[k],0))
+      const rolling=loss.indexOf(Math.min(...loss))
       const prediction={raw:raw[i-1].level,fixed:candidates[sensitivitySteps.indexOf(HALF_LIFE)][i-1].level,
-        initial:candidates[trained][i-1].level,expanding:candidates[best][i-1].level}
-      rows.push({month:r.month,initialH:sensitivitySteps[trained],expandingH:sensitivitySteps[best],
+        initial:candidates[trained][i-1].level,expanding:candidates[best][i-1].level,
+        rolling:candidates[rolling][i-1].level}
+      rows.push({month:r.month,initialH:sensitivitySteps[trained],expandingH:sensitivitySteps[best],rollingH:sensitivitySteps[rolling],
         prediction,actual:r.level})
     }
-    candidates.forEach((series,k)=>{sse[k]+=(r.level-series[i-1].level)**2})
+    const error=candidates.map(series=>(r.level-series[i-1].level)**2)
+    error.forEach((v,k)=>{sse[k]+=v})
+    window.push(error)
+    if(window.length>=TRAIN_MONTHS)window.shift()
   }
-  const rmse=Object.fromEntries(['raw','fixed','initial','expanding'].map(k=>[
+  const rmse=Object.fromEntries(['raw','fixed','initial','expanding','rolling'].map(k=>[
     k,rows.length?Math.sqrt(mean(rows.map(r=>(r.actual-r.prediction[k])**2))):null
   ]))
   return {rows,rmse}
@@ -113,7 +137,7 @@ export function kalmanDiagnostics(raw){
   const filtered=candidates[sensitivitySteps.indexOf(HALF_LIFE)]
   const common=filtered.filter((row,i)=>row.regime&&raw[i].regime)
   const matches=raw.filter((r,i)=>r.regime&&r.regime===filtered[i].regime)
-  return {filtered,matched:matches.length,common:common.length,baseline:regimeSummary(raw),state:regimeSummary(filtered),
+  return {matrices:[transitionMatrix(raw),transitionMatrix(filtered)],filtered,matched:matches.length,common:common.length,baseline:regimeSummary(raw),state:regimeSummary(filtered),
     sensitivity:candidates.map((series,i)=>({...kalmanParameters(sensitivitySteps[i]),
       ...regimeSummary(series),last:series.at(-1)})),
     transitions:transitionDelays(raw,filtered),turns:transitionDelays(raw,filtered,true),

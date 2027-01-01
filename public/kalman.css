@@ -74,3 +74,7 @@
   .kfDesk .kfReadout{gap:4px 9px}
   .kfDesk .kfReadout span:first-of-type{flex:1 0 60%}
 }
+.kfTransitions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.kfDesk .kfTransitions .scroll table :is(th,td){padding:7px 6px}
+.kfDesk .kfChance{display:inline-block;min-width:47px;padding:5px;border-radius:4px;font-variant-numeric:tabular-nums}
+@media(max-width:1050px){.kfTransitions{grid-template-columns:minmax(0,1fr);gap:0}}

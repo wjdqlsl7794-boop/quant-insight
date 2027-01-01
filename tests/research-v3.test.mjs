@@ -53,9 +53,9 @@ test('한국 원지수와 같은 달만 연결하며 보유하지 않은 원본�
 })
 test('KST 기준 예약 시간과 한국·미국 휴장일 구분',()=>{
   const friday=schedule(new Date('2026-12-31T21:30Z'))
-  assert.equal(friday.next.when,'2027-01-01 07:00')
-  assert.deepEqual(friday.week.map(x=>x.count),[9,1,0,9,9,9,9])
-  assert.equal(schedule(new Date('2027-01-01T23:20Z')).next.when,'2027-01-04 06:30')
+  assert.equal(friday.next.when,'2027-01-01 06:50')
+  assert.deepEqual(friday.week.map(x=>x.count),[10,1,0,10,10,10,10])
+  assert.equal(schedule(new Date('2027-01-01T23:20Z')).next.when,'2027-01-04 06:00')
   assert.equal(kst('2026-12-31T15:00:00Z'),'2027-01-01 00:00')
   assert.equal(marketDay('2026-12-31','KR'),'연말 휴장')
   assert.equal(marketDay('2027-01-18','US'),'휴장')

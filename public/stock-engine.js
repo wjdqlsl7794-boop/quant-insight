@@ -125,3 +125,124 @@ export function stockBaskets(tape,{i=tape.length-1,market='ALL',factor='momentum
   return {date:tape[i].date,signal:tape[i-1].date,factor,pair,scores,eligible:groups.eligible,long,short,
     spread:finite(long.impact)&&finite(short.impact)?long.impact+short.impact:null}
 }
+
+// Current, previous and five-session-old baskets are formed independently.
+// Comparison dates refer to the signal, not the following return date.
+function priorGroups(tape,i,market,factor,cut){
+  if(i<0)return null
+  const groups=rankedLegs(scoreStocks(tape,i,market),factor,cut)
+  return groups?{...groups,date:tape[i].date}:null
+}
+function compareLeg(previous,side,list){
+  if(!previous)return null
+  const old=previous[side]
+  const priorRanks=new Map(old.map((s,j)=>[s.code,j+1]))
+  const active=new Set(list.map(s=>s.code))
+  const entered=list.filter(s=>!priorRanks.has(s.code))
+  const left=old.flatMap((s,j)=>active.has(s.code)?[]:[{...s,rank:j+1}])
+  return {priorRanks,entered,left,date:previous.date,priorN:old.length}
+}
+export function stockScreen(tape,filters={}){
+  const {i=tape.length-1,market='ALL',factor='momentum',cut='base'}=filters
+  const current=stockBaskets(tape,filters)
+  if(!current)return null
+  const signal=i-1
+  const previous=priorGroups(tape,signal-1,market,factor,cut)
+  const lastWeek=priorGroups(tape,signal-5,market,factor,cut)
+  const p=percentileMap(current.scores,current.pair.key)
+  const [prior,close]=[tape[signal].kospi,tape[i].kospi]
+  current.benchmark=finite(close)&&close>0&&finite(prior)&&prior>0?close/prior-1:null
+  for(const side of ['long','short']){
+    const leg=current[side]
+    leg.daily=compareLeg(previous,side,leg.rows)
+    leg.weekly=compareLeg(lastWeek,side,leg.rows)
+    const delta=(old,s)=>old?.priorRanks.has(s.code)?old.priorRanks.get(s.code)-s.rank:null
+    for(const s of leg.rows){
+      s.percentile=p.get(s.code)
+      s.dailyShift=delta(leg.daily,s)
+      s.weeklyShift=delta(leg.weekly,s)
+      s.week=trailingReturn(tape,i,s.code,5)
+      s.quarter=trailingReturn(tape,i,s.code,63)
+      s.active=finite(current.benchmark)&&finite(s.r)?s.r-current.benchmark:null
+    }
+    const scoreTop=leg.rows.slice(0,10)
+    leg.topImpact=scoreTop.every(r=>finite(r.impact))?sum(scoreTop.map(r=>r.impact)):null
+    leg.topConcentration=sum(leg.rows.map(r=>r.weight).sort((a,b)=>b-a).slice(0,10))
+    leg.effective=1/sum(leg.rows.map(r=>r.weight**2))
+  }
+  return current
+}
+
+// Exclusive return bins; exact zero and ±1%, ±3%, ±5% are intentional.
+export function returnDistribution(stocks){
+  const labels=['−5% 이하','−5 ~ −3','−3 ~ −1','−1 ~ 0','보합','0 ~ 1','1 ~ 3','3 ~ 5','+5% 이상']
+  const bins=labels.map(label=>({label,n:0}))
+  let total=0
+  for(const stock of stocks){
+    const r=stock.rate
+    if(!finite(r))continue
+    bins[r<=-5?0:r<=-3?1:r<=-1?2:r<0?3:r===0?4:r<1?5:r<3?6:r<5?7:8].n++
+    total++
+  }
+  return {total,bins:bins.map(a=>({...a,ratio:total?a.n/total:null}))}
+}
+
+// Compare exact session closes, with an unchanged close excluded as a new extreme.
+// An N-day high/low requires N prior valid closes and a trade today.
+export function observedBreakouts(tape,i,n=20){
+  if(!Number.isInteger(i)||!Number.isInteger(n)||n<1||i<n||i>=tape.length)return null
+  const prior=tape.slice(i-n,i)
+  let high=0,low=0,total=0
+  for(const s of tape[i].stocks){
+    if(!(s.value>0&&s.close>0))continue
+    const history=prior.map(d=>d.byCode.get(s.code)?.close)
+    if(!history.every(x=>finite(x)&&x>0))continue
+    if(s.close>Math.max(...history))high++
+    if(s.close<Math.min(...history))low++
+    total++
+  }
+  return total?{high,low,total,highRate:high/total,lowRate:low/total}:null
+}
+
+export function marketDetail(tape,asOf,n){
+  const i=tape.findIndex(d=>d.date===asOf)
+  if(i<0||tape[i].stocks.length!==n)return null
+  const distribution=returnDistribution(tape[i].stocks)
+  const prior=i>0?returnDistribution(tape[i-1].stocks):null
+  const breakout=observedBreakouts(tape,i),previous=observedBreakouts(tape,i-1)
+  return {distribution,prior,breakout,previous,sessions:i+1,asOf}
+}
+
+// Supplement only. Do not contaminate portfolio formation or ranking with
+// other vendors' retrospective prices or future corporate actions.
+export function detailHistory(input,code,asOf){
+  if(!input||input.code!==code||!/^[A-Z0-9]{6}$/.test(code)||!Array.isArray(input.series)||!input.series.length||
+    !/^\d{4}-\d\d-\d\d$/.test(asOf))return null
+  let points=[],prior=null
+  for(const point of input.series){
+    if(!/^\d{4}-\d\d-\d\d$/.test(point?.date)||!finite(Date.parse(point.date))||
+      new Date(point.date).toISOString().slice(0,10)!==point.date||(prior&&point.date<=prior)) return null
+    if(point.date>asOf)break
+    if(point.break===true||prior&&Date.parse(point.date)-Date.parse(prior)>14*86400000)points=[]
+    prior=point.date
+    if(!(finite(point.close)&&point.close>0))points=[]
+    else points.push({date:point.date,close:point.close})
+  }
+  if(points.at(-1)?.date!==asOf)return null
+  const returns=[63,126,252].filter(n=>n<points.length)
+    .map(n=>({n,start:points.at(-1-n).date,r:points.at(-1).close/points.at(-1-n).close-1}))
+  const plot=points.slice(1).map(({date,close},j)=>({date,baseDate:points[j].date,values:[close/points[j].close-1]}))
+  return {returns,plot,first:points[0].date,last:asOf,n:points.length}
+}
+
+// Supplemental only. A filing must have been public before the signal day.
+// Never use latest restatements to fill earlier observation dates.
+export function knownFiling(rows,code,signal){
+  const isDate=d=>/^20\d\d-\d\d-\d\d$/.test(d)&&finite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d
+  if(!Array.isArray(rows)||!isDate(signal)||!/^[A-Z0-9]{6}$/.test(code))return null
+  return rows.filter(r=>r?.code===code&&isDate(r.filed)&&r.filed<signal&&
+    /^20\d\d\.(0[1-9]|1[0-2])$/.test(r.period)&&r.period.replace('.','-')<=r.filed.slice(0,7)&&
+    ['연결','별도'].includes(r.basis)&&/^\d{14}$/.test(r.receipt))
+    .sort((a,b)=>b.period.localeCompare(a.period)||b.filed.localeCompare(a.filed)||
+      String(b.receipt).localeCompare(String(a.receipt))||Number(b.basis==='연결')-Number(a.basis==='연결'))[0]??null
+}

@@ -1,6 +1,7 @@
-import {simulate,defaults,kinds,factors,phases,monthly,firstUsable,summarize,parseReleases} from './backtest-engine.js'
+import {simulate,defaults,kinds,factors,phases,monthly,firstUsable,summarize,validateHistory,revisedHistory,regimeWindow,studyLegs,studyWindows,isStudy} from './backtest-engine.js'
 import {safe,percent,signed,tone,buttons} from './terminal-chart.js'
 import {buildTape,scoreStocks} from './stock-engine.js'
+import {loadPrices as publicPrices,loadHistory} from './price-cache.js'
 import {initial} from './initial-edition.js'
 import {koreaModel} from './kr-model.js'
 import {validateIndexMonths} from './index-strategies.js'
@@ -13,11 +14,43 @@ const pct=x=>percent(x).replace(/^\+/,'')
 const color=x=>'<b class="'+tone(x)+'">'+percent(x)+'</b>'
 const money=x=>Math.round(x).toLocaleString('ko-KR')+'원'
 const note=s=>'<p class="labCaption">'+s+'</p>'
-const table=(title,cols,items)=>'<div class="scroll reportGrid"><table aria-label="'+title+'"><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+items.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
+const pages=[],pageSize=48
+const rowsHTML=items=>items.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')
+function table(title,cols,items){
+  if(!items.length)return note(title+' · 조건에 해당하는 기록이 없습니다.')
+  const page=items.length>pageSize?pages.push({items,start:0})-1:-1
+  return '<div class="btTable" data-list="'+page+'"><div class="scroll reportGrid"><table aria-label="'+title+'"><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rowsHTML(items.slice(0,pageSize))+'</tbody></table></div>'+
+    (page<0?'':'<div class="btPager"><button type="button" data-step="-1" disabled>이전</button><span aria-live="polite">1~'+pageSize+' / '+items.length+'</span><button type="button" data-step="1">다음</button></div>')+'</div>'
+}
+function paginate(button){
+  const panel=button.closest('.btTable'),list=pages[panel.dataset.list]
+  const size=list.items.length
+  list.start+=Number(button.dataset.step)*pageSize
+  const start=list.start,end=Math.min(start+pageSize,size)
+  panel.querySelector('tbody').innerHTML=rowsHTML(list.items.slice(start,end))
+  panel.querySelector('.scroll').scrollTop=0
+  panel.querySelector('span[aria-live]').textContent=(start+1)+'~'+end+' / '+size
+  panel.querySelector('[data-step="-1"]').disabled=!start
+  panel.querySelector('[data-step="1"]').disabled=end===size
+}
 const section=(title,content,aside='')=>'<section class="termCard"><div class="termHead"><h2>'+title+'</h2>'+aside+'</div>'+content+'</section>'
 const group=(title,content)=>'<details><summary>'+title+'</summary>'+content+'</details>'
 const bm={kospi:'코스피',kosdaq:'코스닥',cash:'현금'}
-const methods={fixed:'고정 비중',momentum:'6개월 강세 시장',lowVol:'12개월 저변동 시장',walk:'순차 검증'}
+const methods={fixed:'고정 비중',core:'코어 70 · 전술 30',momentum:'6개월 강세 시장',lowVol:'12개월 저변동 시장',walk:'순차 검증'}
+const templates={
+  core:{label:'코어 70 · 전술 30',mode:'index',method:'core'},
+  top:{label:'동일가중 상위 20',mode:'style',factor:'turnover',count:20},
+  trend:{label:'모멘텀 상위 30',mode:'style',factor:'trend',count:30},
+  lowVol:{label:'저변동성',mode:'style',factor:'vol',count:20},
+  composite:{label:'멀티팩터 합성',mode:'blend'},
+  rotation:{label:'한국 국면 순환',mode:'regime'},
+  strong:{label:'강세 매수 · 약세 매도',mode:'pair',factor:'trend'}
+}
+const templateMenu=()=>'<div class="btTemplates">'+select('template','연구 프리셋',{'':'전략 선택',...Object.fromEntries(Object.entries(templates).map(([k,v])=>[k,v.label]))},preset)+
+  '<span>선택하면 연구용 기본값을 적용합니다. 퀄리티·가치 조합은 공시 시점별 재무 이력 확보 전까지 제공하지 않습니다.</span></div>'
+let study=null,preset='',historyState='최초 관측 기록 확인 중',historyReady=false
+// Labels at m are only used at m+2 in the revised-data study. Never assign them publication dates.
+const rotationMix={Recovery:60,Expansion:70,Slowdown:30,Contraction:20}
 const mapping={momentum:'trend',lowVol:'vol',lowBeta:'beta',liquid:'turnover',small:'cap'}
 const q=new URLSearchParams(location.search)
 let mode=Object.hasOwn(kinds,q.get('mode'))?q.get('mode'):'index'
@@ -28,18 +61,64 @@ const labels=()=>koreaModel(archive.macro)?.series||[]
 const dates=()=>monthly(mode)?archive.market.indexMonths.map(x=>x.month):tape.map(x=>x.date)
 const htmlDates=dd=>dd.map(d=>option(d,d,false)).join('')
 const form=() => $('#btForm')
+function enableStudy(){
+  const el=mode==='index'?form()?.elements.method:mode==='regime'?form()?.elements.sleeves:null
+  if(!el||!study?.rows?.length)return
+  const value=mode==='index'?'study':'sample'
+  if(!Array.from(el.options).some(o=>o.value===value))el.insertAdjacentHTML('beforeend',option(value,
+    mode==='index'?'고정 종목 표본 · 연구':'고정 표본 · 강세 / 저변동'))
+}
+const studyCaution='2026.12.29 시총 상위 200개 고정 표본 · 생존편향 및 비수정 가격에 유의하세요. 종목 교체 비용을 제외하고 전략 간 배분 비용만 반영합니다.'
+function studyPanel(){
+  if(!monthly(mode))return ''
+  const legs=mode==='index'?studyLegs:Object.fromEntries(['momentum','midTrend','longTrend'].map(k=>[k,studyLegs[k]]))
+  return '<div id="btStudy" hidden><div class="btFields">'+select('studyLeg',mode==='index'?'연구 바스켓':'강세 기준',legs,'momentum')+
+    select('studyWindow','연속 표본 구간',{},'')+'</div><div class="btRelease" role="status" id="btStudyState"></div>'+
+    note(studyCaution+' 각 바스켓은 신호일 기준 상·하위 20% 동일가중으로 매월 교체합니다. 선택한 리밸런싱은 바스켓 간 배분에만 적용됩니다.')+'</div>'
+}
 function setDates(){
   const f=form(),dd=dates()
   const p={...defaults,mode,method:f.elements.method?.value,factor:f.elements.factor?.value,sleeves:f.elements.sleeves?.value}
-  const possible=dd.slice(firstUsable(p))
+  let possible=dd.slice(firstUsable(p)),series=[]
+  $('#btRun').disabled=false
+  if(mode==='regime'){
+    p.evidence=f.elements.evidence.value
+    const revised=p.evidence==='revised'
+    series=revised?revisedHistory(labels()):releases
+    possible=regimeWindow(archive.market.indexMonths,p,series)
+    $('#btReleaseState').textContent=(revised?'개정치 연구 · 발표 당시 검증 불가':historyState)+' · '+series.length+'개월 · '+
+      (series.length?'최근 관측월 '+series.at(-1).month+(revised?'':' · 기록일 '+series.at(-1).released):'최근 기록 없음')+
+      ' · 수익률 표본 '+possible.length+'개월'
+    $('#btRun').disabled=!possible.length
+    $('#btSignalRule').textContent=revised?
+      '과거 개정 국면을 2개월 뒤 신호에 적용합니다. 3개월 뒤 월말 체결, 4개월 뒤 첫 손익입니다. 실제 발표일이나 매매 가능 성과로 해석할 수 없습니다.':
+      '신호월 직전 두 달에 처음 확인한 국면 중 최신 관측월을 선택합니다. 공표기관의 최초 발표 시각은 검증되지 않았습니다. 체결 후 손익이 쌓인 최근 연속 구간만 사용합니다.'
+  }
+  if(monthly(mode)){
+    const visible=isStudy(p),win=f.elements.studyWindow,leg=f.elements.studyLeg
+    $('#btStudy').hidden=!visible
+    leg.disabled=win.disabled=!visible
+    if(visible){
+      p.studyLeg=leg.value
+      const runs=studyWindows(archive.market.indexMonths,p,study?.rows||[],series)
+      const prior=win.value
+      win.innerHTML=runs.map(r=>option(r[0],r[0]+' ~ '+r.at(-1)+' · '+r.length+'개월',prior)).join('')
+      possible=runs.find(r=>r[0]===win.value)||[]
+      $('#btRun').disabled=!possible.length
+      $('#btStudyState').textContent=possible.length?'연속 구간 '+runs.length+'개 · 최장 '+runs[0].length+'개월 · 결측 구간 연결 제외':
+        '공통 관측 구간이 없습니다. 다른 기준을 선택하세요.'
+    }
+  }
   for(const id of ['from','to']){
     const el=f.elements[id],value=el.value
     el.innerHTML=htmlDates(possible)
-    el.value=possible.includes(value)?value:id==='to'?dd.at(-1):possible[0]
+    el.value=possible.includes(value)?value:(id==='to'?possible.at(-1):possible[0])||''
   }
   if(p.method==='walk')f.elements.frequency.value='month'
   if(p.method&&f.elements.method)f.elements.method.closest('.btFields').querySelector('.btHint').textContent=({
-    fixed:'코스피와 코스닥 가격지수를 배분하며 남은 비중은 코스닥에 배정합니다.',
+    study:'지수와 별도로 실제 종목 표본에서 산출한 동일가중 바스켓을 연구합니다.',
+    fixed:'투자분 중 코스피와 코스닥 가격지수를 배분합니다. 나머지는 코스닥입니다.',
+    core:'코스피 70%를 기본으로 30%는 직전 6개월 강세 시장에 배분합니다. 동률이면 전술 비중을 반씩 나눕니다.',
     momentum:'신호일까지 6개월 누적 수익률이 더 높은 시장을 선택합니다. 동률이면 반씩 배분합니다.',
     lowVol:'신호일까지 12개월 수익률의 표본 변동성이 더 낮은 시장을 선택합니다.',
     walk:'24개월 학습, 12개월 검증, 이후 6개월 성과를 반복 측정합니다. 월간 리밸런싱만 지원합니다.'
@@ -47,35 +126,36 @@ function setDates(){
   if(f.elements.allocation)f.elements.allocation.parentElement.hidden=p.method!=='fixed'
   if(f.elements.allocation)f.elements.allocation.disabled=p.method!=='fixed'
   if(mode==='regime')for(const [k,l] of Object.entries(phases)){
-    f.elements[k].parentElement.firstChild.textContent=l+(p.sleeves==='indices'?' 코스피 (%)':' 강세 시장 (%)')
+    f.elements[k].parentElement.firstChild.textContent=l+(p.sleeves==='indices'?' 코스피 (%)':' 강세 (%)')
   }
-  if(mode==='regime'&&releases.length){
-    const month=releases[0].released.slice(0,7)
-    const i=dd.findIndex((v,i)=>i>=firstUsable(p)&&dd[i-2]>month)
-    if(i>=2)f.elements.from.value=dd[i]
+  if(mode==='pair'){
+    const l=+f.elements.long.value,s=+f.elements.short.value
+    $('#btPair').textContent='총 노출 '+(l+s).toFixed(1)+'% · 순 노출 '+(l-s).toFixed(1)+'% · 매수 후 잔여 현금 '+(100-l).toFixed(1)+'%'
   }
 }
 function strategy(){
-  const longShort=mode==='pair'
-  const style=select('factor','매수 특성',factors,factor)
+  const longShort=mode==='pair',t=templates[preset]
+  const style=select('factor','매수 특성',factors,t?.factor??factor)
   const weight=select('weighting','바스켓 가중',{equal:'동일가중',cap:'시가총액가중',...(mode==='portfolio'?{custom:'직접 지정'}:{})},'equal')
-  if(mode==='index')return '<div class="btFields">'+select('method','지수 전략',methods,'fixed')+field('allocation','코스피 비중 (%)',50)+
-    '<div class="btHint">코스피와 코스닥 가격지수 배분 · 남은 비중은 코스닥에 배정합니다. <a href="/methodology.html">산출 기준 ↗</a></div></div>'
-  if(mode==='regime')return '<div class="btFields">'+select('model','한국 국면',{raw:'원지수',kalman:'칼만 연구 모형'},'raw')+
-    select('sleeves','배분 대상',{indices:'코스피 / 코스닥',styles:'강세 / 저변동 시장'},'indices')+
-    Object.entries(phases).map(([k,l])=>field(k,l+' 코스피 (%)',50)).join('')+'</div>'+
-    '<div class="btRelease"><label>최초 공표 이력 CSV<input name="vintage" type="file" accept=".csv,text/csv"></label><span id="btReleaseState">'+(releases.length?releases.length+'개월 확인':'공표일 자료 대기')+'</span></div>'+
-    note('월별 첫 발표 당시의 국면 자료만 기기에서 읽습니다. 헤더는 <code>month,released,raw,kalman</code>이며 월은 YYYY-MM, 실제 공표일은 YYYY-MM-DD, 분류는 Recovery, Expansion, Slowdown, Contraction입니다. 관측월 다음 달 이후의 발표만 허용합니다. 공개 개정치로 대체하지 않습니다. 입력 비중은 첫 번째 전략에, 나머지는 두 번째 전략에 배분합니다. 강세와 저변동은 두 시장 중 각각 직전 6개월 수익률이 높거나 12개월 변동성이 낮은 시장입니다.')
+  if(mode==='index')return '<div class="btFields">'+select('method','지수 전략',methods,t?.method??'fixed')+field('allocation','코스피 비중 (%)',50)+
+    '<div class="btHint"></div></div>'
+  if(mode==='regime')return '<div class="btFields">'+select('evidence','자료 시점',{revised:'개정치 연구용',first_seen:'최초 관측 기록'},'revised')+
+    select('model','한국 국면',{raw:'원지수',kalman:'칼만 연구 모형'},'raw')+
+    select('sleeves','배분 대상',{indices:'코스피 / 코스닥',styles:'강세 / 저변동 시장'},'styles')+
+    Object.entries(phases).map(([k,l])=>field(k,l+' 강세 시장 (%)',rotationMix[k])).join('')+'</div>'+
+    '<div class="btRelease" role="status" id="btReleaseState"></div><p id="btSignalRule" class="labCaption"></p>'+
+    note('각 국면의 첫 번째 전략 비중을 입력합니다. 나머지는 두 번째 전략에 배분합니다. 시장 배분의 강세·저변동은 각각 두 시장 중 과거 6개월 수익률 상위, 12개월 변동성 하위 시장입니다.')
   if(mode==='portfolio'){
     const picks=code?[code]:scoreStocks(tape,0).slice(0,2).map(s=>s.code)
-    const preset=picks.map(c=>c+' '+(100/picks.length)).join(', ')
-    return '<div class="btFields"><label class="btCodes">종목코드와 비중 (%) · 쉼표 구분<input type="text" name="tickers" autocomplete="off" maxlength="3000" value="'+safe(preset)+'" required></label>'+weight+field('limit','종목당 상한 (%)',100,.01)+'</div>'+
+    const initialWeights=picks.map(c=>c+' '+(100/picks.length)).join(', ')
+    return '<div class="btFields"><label class="btCodes">종목코드와 비중 (%) · 쉼표 구분<input type="text" name="tickers" autocomplete="off" maxlength="3000" value="'+safe(initialWeights)+'" required></label>'+weight+field('limit','종목당 상한 (%)',100,.01)+'</div>'+
       note('직접 지정일 때만 입력한 비중이 적용됩니다. '+(code?'선택한 종목으로 시작합니다.':'기본 구성은 수신 첫날 시총 상위 2개 종목입니다.'))
   }
   const mixed=mode==='blend'
   return '<div class="btFields">'+(mixed?'':style)+select('market','모집단',{ALL:'전체',KOSPI:'코스피',KOSDAQ:'코스닥'},'ALL')+weight+
-    field('count',longShort?'한쪽 종목 수':'최대 종목 수',10,1,250,1)+field('quantile',longShort?'양쪽 분위 (%)':'상위 분위 (%)',20,1,longShort?50:100)+field('limit','종목당 상한 (%)',100,.01)+field('liquidity','거래대금 초과 (억원)',100,0,1000000)+
+    field('count',longShort?'한쪽 종목 수':'최대 종목 수',t?.count??10,1,250,1)+field('quantile',longShort?'양쪽 분위 (%)':'상위 분위 (%)',20,1,longShort?50:100)+field('limit','종목당 상한 (%)',100,.01)+field('liquidity','거래대금 초과 (억원)',100,0,1000000)+
     (longShort?field('long','매수 (%)',100,.01)+field('short','매도 (%)',100,.01)+field('borrow','연 대차료 (%)',3):'')+'</div>'+
+    (longShort?'<div id="btPair" class="btRelease"></div>':'')+
     (mixed?'<div class="btFields btMix">'+Object.entries(factors).map(([k,l])=>field(k,l+' (%)',defaults.blend[k]*100)).join('')+
       '<label class="btCheck"><input type="checkbox" checked name="winsor">±3σ 제한</label><label class="btCheck"><input type="checkbox" name="neutral">로그 시총 중립화</label></div>':'')+
     note((longShort?'매수 반대편을 매도합니다. 차입 가능 여부가 확인되지 않은 연구용 가상 롱숏입니다. ':mixed?'결측 종목 제외 후 횡단면 Z점수 합산 · 가중치 합계 100% · 업종 중립화 미적용. ':'')+'신호일 거래대금 기준을 통과한 종목의 순위로 구성합니다. 상위 분위와 최대 종목 수 중 작은 쪽을 적용합니다.')
@@ -83,17 +163,23 @@ function strategy(){
 function render(){
   const m=monthly(mode),available=m||tape.length>0
   latest=null;tab='wealth'
-  root.innerHTML='<div class="btTabs">'+buttons('mode',Object.entries(kinds),mode)+'</div>'+
-    (available?'<form id="btForm" class="termCard">'+strategy()+'<div class="btFields btMain"><label>첫 수익률<select name="from" required></select></label><label>종료<select name="to" required></select></label>'+
+  root.innerHTML='<div class="btTabs">'+buttons('mode',Object.entries(kinds),mode)+'</div>'+templateMenu()+
+    (available?'<form id="btForm" class="termCard">'+strategy()+studyPanel()+'<div class="btFields btMain"><label>첫 수익률<select name="from" required></select></label><label>종료<select name="to" required></select></label>'+
       select('frequency','리밸런싱',{...(!m?{day:'매일',week:'매주'}:{}),month:'매월',quarter:'분기',hold:'최초만'},m?'month':'week')+
       select('benchmark','비교 기준',m?bm:{kospi:bm.kospi,cash:bm.cash},mode==='pair'?'cash':'kospi')+
-      field('money','초기 자산 (원)',100000000,1,1e15,1)+'<button id="btRun" type="submit">백테스트 실행</button></div>'+
+      field('money','초기 자산 (원)',100000000,1,1e15,1)+(mode==='pair'?'':field('cash','목표 현금 (%)',0,0,99))+'<button id="btRun" type="submit">백테스트 실행</button></div>'+
       group('체결 비용 및 위험 관리','<div class="btFields">'+field('fee','편도 거래비용 (bp)',5,0,500)+field('buy','매수 슬리피지 (bp)',2,0,500)+field('sell','매도 슬리피지 (bp)',2,0,500)+field('rf','연 현금·무위험 (%)',0)+field('stop','최대 낙폭 한도 (%)',0)+
       '</div>'+note('손절 0%는 미사용입니다. 종가 기준 한도 도달 시 다음 관측 종가에 전량 매도하며 이후 현금으로 유지합니다. 갭과 비용으로 실제 손실이 더 클 수 있습니다.'))+
       '<p id="btMsg" role="status"></p></form><div id="btResults"></div>':
       section('일별 시세',note(loading?'시세와 거래일을 대조하고 있습니다.':'연속된 종목 시세가 없습니다. 상단 새로고침으로 다시 확인하세요. 월별 지수 배분은 이용할 수 있습니다.')))
   $('#progress').textContent=(m?status:tape.length?'종목 자료':'일별 시세')+' · '+dates().length+(m?'개월':'거래일')+(available?' · '+dates().at(-1):'')
+  $('#backtest select[name="template"]').onchange=e=>{
+    preset=e.target.value
+    if(preset)mode=templates[preset].mode
+    changeMode()
+  }
   if(!available)return
+  enableStudy()
   setDates()
   form().onsubmit=e=>{e.preventDefault();run()}
   form().oninput=()=>{
@@ -101,29 +187,24 @@ function render(){
     $('#btResults').replaceChildren()
     $('#btMsg').textContent='설정이 변경됐습니다. 백테스트를 실행해 결과를 확인하세요.'
   }
-  form().onchange=async e=>{
+  form().onchange=e=>{
     const el=e.target
-    if(['method','factor','sleeves'].includes(el.name))setDates()
-    if(el.name==='vintage'){
-      releases=[]
-      try{
-        const file=el.files[0]
-        if(!file||file.size>100000)throw Error('100KB 이하의 월별 CSV를 선택하세요.')
-        const data=parseReleases(await file.text())
-        if(!el.isConnected||el.files[0]!==file)return
-        releases=data
-        $('#btReleaseState').textContent=releases.length+'개월 확인 · 원본 검증은 사용자 책임'
-        setDates()
-      }catch(err){if(el.isConnected)$('#btReleaseState').textContent=err.message}
-    }
+    if(['evidence','sleeves','method','studyLeg','studyWindow'].includes(el.name))fReset()
+    if(['method','factor','sleeves','long','short','evidence','studyLeg','studyWindow'].includes(el.name))setDates()
+    if(mode==='regime'&&!$('#btRun').disabled&&el.name==='evidence')run()
+    else if($('#btRun').disabled)$('#btMsg').textContent='확인 가능한 관측 기록과 이후 수익률의 공통 구간이 부족합니다.'
   }
-  if(mode!=='regime'||releases.length)run()
+  if(!$('#btRun').disabled)run()
+}
+function fReset(){
+  form().elements.from.value=''
+  form().elements.to.value=''
 }
 function settings(){
   const data=new FormData(form()),p={...defaults,mode}
-  for(const k of ['from','to','weighting','factor','frequency','benchmark','market','method','model','sleeves'])if(data.has(k))p[k]=data.get(k)
+  for(const k of ['from','to','weighting','factor','frequency','benchmark','market','method','model','sleeves','evidence','studyLeg'])if(data.has(k))p[k]=data.get(k)
   for(const k of ['money','count','fee','buy','sell','liquidity'])if(data.has(k))p[k]=Number(data.get(k))
-  for(const k of ['long','short','allocation','limit','borrow','stop','quantile','rf'])if(data.has(k))p[k]=Number(data.get(k))/100
+  for(const k of ['long','short','allocation','limit','borrow','stop','quantile','rf','cash'])if(data.has(k))p[k]=Number(data.get(k))/100
   if(mode==='portfolio')p.portfolio=data.get('tickers').trim().split(/[,\n]+/).map(entry=>{
     const [code,weight,...rest]=entry.trim().toUpperCase().split(/\s+/)
     if(!/^[A-Z0-9]{6}$/.test(code)||rest.length)throw Error('종목코드와 비중을 쉼표로 구분하세요.')
@@ -140,10 +221,10 @@ async function run(){
   const ticket=++revision,el=$('#btResults'),msg=$('#btMsg')
   latest=null;el.replaceChildren();msg.textContent=''
   try{
-    const p=settings(),data={months:archive.market.indexMonths,tape,score:scoreStocks,kospi:tape.map(x=>({date:x.date,value:x.kospi})),labels:labels(),releases}
+    const p=settings(),data={months:archive.market.indexMonths,tape,score:scoreStocks,kospi:tape.map(x=>({date:x.date,value:x.kospi})),labels:labels(),releases,study}
     const result=simulate(data,p)
     if(mode==='regime'){
-      result.releases=releases
+      result.pitVerified=false
       result.comparisons=['raw','kalman','fixed','equal'].map(key=>{
         const opts=['raw','kalman'].includes(key)?{...p,model:key}:{...p,mode:'index',method:'fixed',allocation:key==='fixed'?1:.5}
         return {key,stats:simulate(data,opts).stats}
@@ -232,8 +313,8 @@ function draw(){
   svg.onpointerleave=svg.onblur=()=>{tip.hidden=true;guide.replaceChildren()}
   $('#btSvg').onclick=()=>{
     const vars=getComputedStyle(document.documentElement)
-    const title='QuantPort · '+fields.join(' / ')
-    const exported='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+(H+56)+'" width="1100" font-family="sans-serif" font-size="12" fill="none"><rect width="100%" height="100%" fill="var(--card)"/>'+svgText(12,18,title,'start')+svgText(12,38,rows[0].baseDate+' ~ '+rows.at(-1).date,'start')+'<g transform="translate(0 48)">'+content+'</g></svg>'
+    const title='QuantPort · '+fields.join(' / ')+' · '+(unit||'배')+' · '+name+' 대비'+(mode==='regime'?(p.evidence==='revised'?' · 개정치 연구':' · 최초 관측 연구'):'')
+    const exported='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+(H+56)+'" width="1100" font-family="sans-serif" font-size="12" fill="none"><rect width="100%" height="100%" fill="var(--card)"/>'+svgText(12,18,title,'start')+svgText(12,38,rows[0].baseDate+' ~ '+rows.at(-1).date+' · '+rows.length+(daily?'거래일':'개월')+' · 한국주식데이터 · 금융위원회 공공데이터포털','start')+'<g transform="translate(0 48)">'+content+'</g></svg>'
     download(exported.replace(/var\((--[a-z-]+)\)/g,(_,k)=>vars.getPropertyValue(k)),'image/svg+xml','svg')
   }
 }
@@ -302,17 +383,37 @@ function comparisons(x){
   if(!x.comparisons)return ''
   return section('국면 배분 비교',table('대안 비교',['전략','누적수익률','비교 기준 차이','낙폭','회전율'],x.comparisons.map(({key,stats})=>[
     {raw:'한국 원지수',kalman:'한국 칼만',fixed:'코스피 보유',equal:'매회 50:50'}[key],color(stats.total),color(stats.excess)+'p',pct(stats.mdd),pct(stats.turnover)]))+
-    note('사용자가 입력한 최초 공표 이력입니다. 원본 빈티지는 독립 검증하지 않았습니다. 공표월 다음 달 말 신호, 그 다음 달 말 체결을 가장 이른 전환 시점으로 삼습니다.'))
+    note(x.settings.evidence==='revised'?'개정치 연구입니다. 국면 관측월보다 2개월 뒤 신호를 적용하며 최초 공표 이력은 반영하지 않습니다.':'서버가 실제로 처음 관측한 월별 판정입니다. 공표기관의 최초 공표 시점과는 차이가 있을 수 있습니다.')+
+    group('배분에 사용한 국면과 체결일',table('관측 이력',['국면 기준월','자료 시점','국면','신호','체결','투자 비중'],x.orders.filter(o=>o.book[0]?.release).map(o=>{
+      const r=o.book[0].release
+      return [r.month,r.kind==='revised'?'개정치':r.released,phases[r[x.settings.model]],o.signal,o.trade,o.book.map(b=>safe(b.name)+' '+pct(b.target)).join(' · ')]
+    }))))
+}
+function explain(x){
+  const a=x.attribution
+  const base=table('손익 검산',['가격 기여','잔여 현금 이자','매매·대차 영향','누적 손익'],[[color(a.price)+'p',color(a.carry)+'p',color(-a.cost)+'p',color(a.net)]])
+  let breakdown=''
+  if(x.settings.mode==='blend'){
+    const label={constant:'공통 수익',...factors,residual:'종목 고유 잔차'}
+    breakdown='<h3>팩터별 가격 기여</h3>'+(a.factors?table('다중회귀 기여',['구성 항목','누적 가격 기여 (%p)'],Object.entries(a.factors).map(([key,value])=>[label[key],color(value)+'p']))+
+      note('신호일 전체 적격 종목의 표준화 점수와 보유일 실제 수익률을 횡단면 회귀해 분해했습니다. 개별 종목의 손익 설명용이며 자체 매매 팩터의 수익률과는 구분합니다.'):
+      note('완전 관측 '+a.used+' / '+x.rows.length+'거래일 · 표본 부족, 누락 또는 점수 간 선형 종속 시 기간 전체의 요인별 합산을 보류합니다.'))
+  }
+  return section('손익 분해',base+breakdown+note('기간 초 자산을 반영한 최초 투자액 대비 기여도입니다. 실제 거래비용의 누적 기여와 매기 비용을 제외한 가상 복리 경로의 차이는 복리 효과로 달라질 수 있습니다.'))
 }
 function show(x){
+  pages.length=0
   const {stats:s,settings:p,rows,scale}=x,m=scale===12,last=rows.at(-1)
   const ratio=z=>Number.isFinite(z)?z.toFixed(2):'N/A'
   const stats=[['누적 수익률',color(s.total)],['초과 수익률',color(s.excess)+'p'],['최대 낙폭',pct(s.mdd)],['최종 평가액',money(p.money*last.nav)]]
   const aux=[['양수 비율',pct(s.hit)],['누적 회전율',pct(s.turnover)],['비용 효과',pct(s.costEffect)+'p']]
-  if(s.cagr!==null)aux.push(['CAGR',pct(s.cagr)],['연 변동성',pct(s.volatility)],['샤프',ratio(s.sharpe)],['IR',ratio(s.ir)],['추적 오차',pct(s.te)])
+  if(s.cagr!==null)aux.push(['CAGR',pct(s.cagr)],['연 변동성',pct(s.volatility)],['샤프',ratio(s.sharpe)],['소르티노',ratio(s.sortino)],['IR',ratio(s.ir)],['칼마',ratio(s.calmar)],['추적 오차',pct(s.te)])
+  else aux.push(...['CAGR','연 변동성','샤프','소르티노','IR','칼마','추적 오차'].map(k=>[k,'N/A']))
   const cards=(a,cl)=>'<div class="'+cl+'">'+a.map(([k,v])=>'<div><span>'+k+'</span><strong>'+v+'</strong></div>').join('')+'</div>'
-  const warning=(last.halted?'낙폭 한도 도달 후 다음 종가에 청산했습니다. ':last.pending?'낙폭 한도에 도달했지만 다음 종가가 없어 미체결 상태입니다. ':'')+
-    (s.n<scale?'1년 미만 표본이므로 연율화 통계는 제외합니다. ':'')+
+  const warning=(p.mode==='regime'?(p.evidence==='revised'?'개정 자료 기반 사후 연구 · 실시간 공표 기준 운용 성과는 검증되지 않았습니다. ':'서버 최초 관측 기록 · 공식 최초 공표 시점은 미검증입니다. '):'')+
+    (isStudy(p)?studyCaution+' ':'')+
+    (last.halted?'낙폭 한도 도달 후 다음 종가에 청산했습니다. ':last.pending?'낙폭 한도에 도달했지만 다음 종가가 없어 미체결 상태입니다. ':'')+
+    (s.n<scale?'1년 미만 표본의 연율화 통계는 N/A입니다. ':'')+
     (!m?'단기 연구이며 상장폐지·기업행동·수정주가 검증과 업종 중립화는 지원하지 않습니다. ':'')+
     (p.mode==='pair'?'공매도 차입 가능성과 증거금 제약은 적용하지 않았습니다. ':'')
   const nav=[['wealth','누적'],['active','초과'],['drawdown','낙폭'],['turnover','회전율'],['exposure','노출']]
@@ -320,20 +421,21 @@ function show(x){
   if(!m&&rows.some(r=>Number.isFinite(r.exposures.trend)))nav.push(['signal','특성'])
   if(m&&s.n>=12)nav.push(['rolling','12M'],['ratios','샤프·IR'])
   const head='<div class="btStatus"><span>'+safe(kinds[mode])+'　·　'+rows[0].baseDate+' ~ '+last.date+'　·　'+s.n+(m?'개월':'거래일')+'　·　'+bm[p.benchmark]+' 대비</span><span>RUN　'+x.runId.slice(0,12)+'</span></div>'
-  const assumptions='신호일 다음 관측 종가 체결 · 배당 및 세금 별도 반영 없음 · 편도 '+p.fee+'bp + 매수 '+p.buy+'bp / 매도 '+p.sell+'bp · 연 현금 '+pct(p.rf)+(mode==='pair'?' · 연 대차 '+pct(p.borrow):'')+' · 마지막 날 평가액 기준'
+  const assumptions='한국주식데이터 · '+(mode==='pair'?'':'목표 현금 '+pct(p.cash)+' · ')+'신호일 다음 관측 종가 체결 · 배당 및 세금 별도 반영 없음 · 편도 '+p.fee+'bp + 매수 '+p.buy+'bp / 매도 '+p.sell+'bp · 연 현금 '+pct(p.rf)+(mode==='pair'?' · 연 대차 '+pct(p.borrow):'')+' · 마지막 날 평가액 기준'
   $('#btResults').innerHTML=head+(warning?'<p class="btWarn">'+warning+'</p>':'')+cards(stats,'btKpis')+
     section('성과 추이','<div id="btChart"></div>'+cards(aux,'btAux')+note(assumptions),buttons('tab',nav,tab))+
-    comparisons(x)+walkView(x)+(m?yearly(rows)+byPhase(rows):drill(x))+records(x)+
+    comparisons(x)+walkView(x)+(m?yearly(rows)+byPhase(rows):drill(x))+explain(x)+records(x)+
     note('한국주식데이터 · 금융위원회 공공데이터포털 및 금융감독원 DART · <a href="https://aikstockdata.com/licenses/aiksd-public-1.2.txt">비영리 이용 조건 ↗</a> · '+x.version+' · 가격 수익률 연구용 시뮬레이션')
   $('#btExport').onclick=()=>download(JSON.stringify(x,null,2),'application/json','json')
   draw()
 }
 root.addEventListener('click',e=>{
   const b=e.target.closest('button')
+  if(b?.dataset.step){paginate(b);return}
   if(b?.dataset.mode){
     mode=b.dataset.mode
-    if(!monthly(mode)&&!tape.length&&!loading)loadPrices()
-    else render()
+    preset=''
+    changeMode()
   }
   if(b?.dataset.tab&&latest){
     tab=b.dataset.tab
@@ -348,6 +450,37 @@ const fetchJSON=async url=>{
   if(!r.ok)throw Error('조회 오류')
   return r.json()
 }
+function changeMode(){
+  if(!monthly(mode)&&!tape.length&&!loading)loadPrices()
+  else render()
+  if(monthly(mode)&&!historyReady)loadObserved()
+}
+let historyPending=false
+async function loadObserved(){
+  if(historyPending)return
+  historyPending=true
+  try{
+    const d=await loadHistory()
+    if(d.study?.rows?.length){
+      studyWindows(archive.market.indexMonths,{mode:'index',method:'study',studyLeg:'momentum'},d.study.rows)
+      study=d.study
+      enableStudy()
+    }
+    const rows=validateHistory(d.releases,'first_seen')
+    if(releases.length&&rows.length<releases.length)throw Error()
+    releases=rows
+    historyState='서버 최초 관측 · 공표 시점 미검증'
+    historyReady=true
+  }catch{
+    historyState=releases.length?'최초 관측 보관본 · 갱신 지연':'최초 관측 응답 미확인'
+  }finally{
+    historyPending=false
+    if((mode==='regime'&&form()?.elements.evidence.value==='first_seen')||$('#btStudy')?.hidden===false){
+      setDates()
+      if(!$('#btRun').disabled&&(!$('#btMsg').textContent||latest))run()
+    }
+  }
+}
 let refreshing=false
 async function loadPrices(){
   if(loading)return
@@ -355,7 +488,7 @@ async function loadPrices(){
   $('#refresh').disabled=true
   if(!tape.length)render()
   try{
-    const next=buildTape((await fetchJSON('/api/prices')).days)
+    const next=buildTape((await publicPrices()).days)
     if(!tape.length||next.at(-1).date>=tape.at(-1).date)tape=next
     if(!monthly(mode)){
       if(!form())render()
@@ -374,6 +507,7 @@ async function loadPrices(){
   }
 }
 async function load(){
+  if(monthly(mode))loadObserved()
   if(!monthly(mode))return loadPrices()
   if(refreshing)return
   refreshing=true
@@ -386,9 +520,9 @@ async function load(){
     if(monthly(mode)){
       const f=form(),full=f.elements.to.value===previous
       setDates()
-      if(full)f.elements.to.value=dates().at(-1)
+      if(full&&mode!=='regime'&&f.elements.method.value!=='study')f.elements.to.value=dates().at(-1)
       $('#progress').textContent=status+' · '+dates().length+'개월 · '+dates().at(-1)
-      if(latest||(!$('#btMsg').textContent&&mode==='index'))run()
+      if(!$('#btRun').disabled&&(latest||!$('#btMsg').textContent))run()
     }
   }catch{if(monthly(mode))$('#progress').textContent='최근 검증본 · '+dates().at(-1)}
   finally{refreshing=false;if(!loading)$('#refresh').disabled=false}

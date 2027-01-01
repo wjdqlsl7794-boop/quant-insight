@@ -1,11 +1,10 @@
-import {attachLongHistory} from './long-history.js'
 import {renderKalman} from './kalman-view.js'
 import {renderHistory} from './episodes.js'
 // Only public models enter this dashboard. Existing user-owned monthly
 // factor data, if present, are joined locally and never sent to a server.
-import {node,group,head,grid,cell,link,nameCell,factor} from './research.js'
-import {phases,styleRows,monthlyStyles,conditionalSharpe} from './style-math.js'
-import {koreaModel,KR_MODEL_ID,episodes,compareRegimes,conditionalReturns} from './kr-model.js'
+import {node,group,head,grid,cell,link,nameCell} from './research.js'
+import {phases} from './style-math.js'
+import {koreaModel,KR_MODEL_ID,episodes,compareRegimes} from './kr-model.js'
 import {validateIndexMonths} from './index-strategies.js'
 
 const definitions={kr:[KR_MODEL_ID,'한국','한국 월간 국면'],us:['US_PUBLIC_KALMAN_V1','미국 · 보조','미국 칼만 국면']}
@@ -357,7 +356,6 @@ export function macroDesk(root,data){
   if(models.kr?.series.length){
     renderKalman(document.querySelector('#krAnalysis'),models.kr.series,data.market.indexMonths,models.kr.revisions)
     renderHistory(document.querySelector('#krHistory'),data,models.kr.series)
-    attachLongHistory(document.querySelector('#longHistory'))
     const details=document.querySelector('#krMore')
     document.querySelector('a[href="#krMore"]').onclick=()=>{details.open=true}
     if(location.hash==='#krMore')details.open=true

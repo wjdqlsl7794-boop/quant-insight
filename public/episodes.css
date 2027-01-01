@@ -40,3 +40,28 @@
 #epPlot{min-width:0;margin:18px 0}
 #krHistory .epNote{margin:9px 0 0}.epNote a{color:var(--accent)}
 @media(max-width:780px){#krHistory .termCard,#krMore{padding:14px}.epSignals{grid-template-columns:repeat(2,minmax(0,1fr))}#krHistory .qpChoice button{padding:7px}.epForm{gap:8px}.epStrip{gap:1px}.epSignals strong{font-size:13px}#krHistory .epScroll :is(th,td){padding:6px 8px}}
+#krHistory .epBand{font-weight:450;font-size:11.5px;line-height:1.65;color:var(--muted)}
+#krHistory .epBand.epShort{color:var(--gold)}
+#krHistory .epRelative{display:inline-block;margin-left:5px;color:var(--muted);font-size:12px;min-width:67px}
+#krHistory .qpChoice{gap:3px}
+#krHistory .qpChoice button{height:auto;min-height:32px}
+#krHistory .epForm label{min-width:0;max-width:100%}
+#krHistory .epForm select{min-width:0;max-width:100%;text-overflow:ellipsis}
+.epGraphics,.epRanks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0 7px}
+.epGraphic,.epRanks>div{padding:14px 16px;border:1px solid var(--line);background:var(--card);border-radius:9px;min-width:0}
+.epGraphic:only-child{grid-column:1/-1}
+#krHistory .epGraphic h3,#krHistory .epRanks h4{font-size:14px;margin:0;color:var(--ink)}
+#krHistory .epRanks h4{margin-bottom:6px}
+#krHistory .epRanks>div>span{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+#krHistory .epGraphic button{padding:5px 8px;font-size:12px;height:auto;color:var(--muted);border:1px solid var(--edge);border-radius:6px;background:none}
+#krHistory .epGraphic button:hover{color:var(--accent);border-color:var(--accent)}
+#krHistory .epGraphic svg.epSvg:not([hidden],#mesh,#entryWave){display:block;width:100%;max-width:590px;height:auto;margin:12px auto 0;stroke:none;fill:none;stroke-width:1;letter-spacing:normal;font:12px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+@media(max-width:850px){.epGraphics{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:540px){
+  .epRanks{grid-template-columns:minmax(0,1fr);gap:8px}
+  #krHistory .epForm label{display:grid;grid-template-columns:auto minmax(0,1fr)}
+  #krHistory .epGraphic{padding:12px 7px}
+  #krHistory .epRelative{display:block;margin:3px 0 0}
+  #krHistory .epCell{min-width:68px}
+  #krHistory .epGraphic svg.epSvg:not([hidden],#mesh,#entryWave){font-size:14px}
+}

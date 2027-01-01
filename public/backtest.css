@@ -70,3 +70,16 @@
   #backtest .btFields,#backtest .btKpis{grid-template-columns:minmax(0,1fr)}
   #backtest .btTabs .qpChoice{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+#backtest .btTemplates{display:flex;align-items:center;gap:14px;margin:0 0 16px;line-height:1.55;color:var(--muted);font-size:12px}
+#backtest .btTemplates label{display:flex;align-items:center;gap:10px;flex-shrink:0;color:var(--text);font-weight:600}
+#backtest .btTemplates select{height:33px;min-width:176px;border:1px solid var(--edge);border-radius:7px;background:var(--card);color:var(--accent);padding:4px 12px;font:inherit}
+#backtest .btRelease{display:block;margin:12px 0 0;font-size:13px}
+#backtest .btFields [hidden]{display:none}
+#backtest h3{margin:18px 0 12px;font-size:15px}
+#backtest .btPager{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:8px;color:var(--muted);font-size:12px}
+#backtest .btPager button{height:28px;font-size:12px}
+#backtest button:disabled{cursor:default;opacity:.5}
+@media(min-width:1001px){#backtest .btMain:has([name=cash]){grid-template-columns:repeat(4,minmax(98px,1fr)) minmax(125px,1.2fr) minmax(86px,.78fr) minmax(122px,1.1fr)}}
+@media(max-width:720px){#backtest .btTemplates{flex-wrap:wrap;gap:6px}#backtest .btTemplates label{width:100%;justify-content:space-between}#backtest .btTemplates select{width:66%}#btRun{grid-column:1/-1}}
+
+#backtest [hidden]{display:none!important}
