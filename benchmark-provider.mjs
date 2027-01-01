@@ -1,5 +1,6 @@
 import {createHash, timingSafeEqual} from 'node:crypto'
-import {readKrxRows, MIN_ROWS} from './feed.mjs'
+import {readKrxRows, fromFsc, MIN_ROWS} from './feed.mjs'
+import {marketDay} from './public/calendar-engine.js'
 
 const METHOD = 'KRX_COMMON_V1'
 const LICENSE = 'OWNER_SNAPSHOT_TRANSFER_STORAGE_DISPLAY'
@@ -42,7 +43,7 @@ function indexRows(rows, codeField) {
   const map = new Map()
   for (const r of rows) {
     const code = r?.[codeField]
-    if (typeof code !== 'string' || !codePattern.test(code)) invalid('INVALID_STOCK_CODE')
+    if (typeof code !== 'string' || (!codePattern.test(code) || code === '000000')) invalid('INVALID_STOCK_CODE')
     if (map.has(code)) invalid('DUPLICATE_STOCK_CODE')
     map.set(code,r)
   }
@@ -130,7 +131,33 @@ function checkAccess(env, auth) {
   return null
 }
 
-export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows, fetchImpl=globalThis.fetch, clock=Date.now}) {
+// A weekday is only a lower bound; it is not evidence that the exchange opened.
+// The existing calendar labels explicitly announced openings (e.g. 2027-01-04).
+// On other dates a subsequent, dated exchange session in the market feed is a
+// conservative witness. Closures without a verified subsequent session stay pending.
+function publicationGate(date, now, snapshot) {
+  const today = new Date(now + 9*3600000).toISOString().slice(0,10)
+  if (date >= today) return 'SESSION_NOT_CLOSED'
+  const day = new Date(date + 'T00:00:00Z')
+  let next, session
+  do {
+    day.setUTCDate(day.getUTCDate()+1)
+    next = day.toISOString().slice(0,10)
+    session = marketDay(next,'KR')
+  } while (session === '주말' || session.endsWith('휴장'))
+  if (now < Date.parse(next + 'T08:00:00+09:00')) return 'KRX_PUBLICATION_PENDING'
+  if (session.endsWith('개장')) return null
+  const asOf = snapshot?.asOf
+  if (!isoDate(asOf) || asOf < next || asOf > today || !['KRX','FSC'].includes(snapshot.source) ||
+      !Number.isFinite(Date.parse(snapshot.fetchedAt)) || Date.parse(snapshot.fetchedAt) > now ||
+      Date.parse(snapshot.fetchedAt) < Date.parse(asOf+'T08:00:00+09:00') ||
+      !Array.isArray(snapshot.stocks) || snapshot.stocks.length < MIN_ROWS.KOSPI ||
+      !snapshot.stocks.some(r=>r.market === 'KOSPI' && r.volume > 0 && r.close > 0))
+    return 'PUBLICATION_DAY_UNVERIFIED'
+  return null
+}
+
+export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows, fetchControl=fromFsc, fetchImpl=globalThis.fetch, clock=Date.now}) {
   // Bounded process cache. Durable history is read back by the Sites consumer from its DB.
   const cache = new Map(), failures = new Map(), running = new Map(), history = []
   let minute = -1, starts = 0
@@ -153,14 +180,39 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
       if (universe.size !== value.source_row_count || [...value.rows,...value.excluded].some(r=>!universe.has(r.code)))
         invalid('CACHED_MARKET_COVERAGE_CONFLICT')
     }
+    // The two KRX responses can both look internally consistent when the same
+    // issues are missing. FSC's separately delivered full paginated table has an
+    // explicit totalCount. Use only its KOSPI codes as a population control.
+    let control
+    const proof = independentRead?.populationControl
+    if (independentRead?.source === 'FSC' && independentRead.asOf === date &&
+        proof?.source === 'FSC_TOTAL_COUNT' && proof.day === day &&
+        Number.isSafeInteger(proof.total) && Number.isSafeInteger(proof.kospi) &&
+        proof.total >= proof.kospi && proof.kospi >= MIN_ROWS.KOSPI &&
+        Date.parse(independentRead.fetchedAt) <= clock() &&
+        Date.parse(independentRead.fetchedAt) >= Date.parse(date + 'T15:30:00+09:00') &&
+        Array.isArray(independentRead.stocks)) {
+      // Snapshots from QuantPort's FSC collector are emitted only after its
+      // dated page loop accounts for every upstream totalCount row.
+      control = independentRead.stocks.filter(r=>r.market === 'KOSPI')
+      if (control.length !== proof.kospi) invalid('UNIVERSE_CONTROL_MISMATCH')
+    } else {
+      const controlKey = env.DATA_GO_KR_KEY?.trim()
+      if (!controlKey) invalid('UNIVERSE_CONTROL_NOT_CONFIGURED')
+      try { control = await fetchControl(fetchImpl,controlKey,day,['KOSPI']) }
+      catch (error) { invalid(error?.code === 'AUTH' ? 'UNIVERSE_CONTROL_SOURCE_AUTH' : 'UNIVERSE_CONTROL_UNAVAILABLE') }
+    }
+    if (!Array.isArray(control) || !control.length) invalid('UNIVERSE_CONTROL_UNAVAILABLE')
+    const population = new Set(control.map(r=>r.code))
+    if (population.size !== control.length || control.length !== value.source_row_count ||
+        [...value.rows,...value.excluded].some(r=>!population.has(r.code))) invalid('UNIVERSE_CONTROL_MISMATCH')
     value.license_scope = LICENSE
     return value
   }
   async function get(date) {
     const now = clock()
-    const local = new Date(now + 9*3600000)
-    const today = local.toISOString().slice(0,10)
-    if (date > today || (date === today && local.getUTCHours() < 16)) return errorReply(409,'SESSION_NOT_CLOSED')
+    const gate = publicationGate(date,now,readCachedMarket()?.snapshot)
+    if (gate) return errorReply(409,gate)
     const key = env.KRX_API_KEY?.trim()
     if (!key) return errorReply(503,'KRX_API_KEY_MISSING')
     const cached = cache.get(date)

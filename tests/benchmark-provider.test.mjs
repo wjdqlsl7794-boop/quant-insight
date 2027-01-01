@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readKrxRows} from '../feed.mjs'
 import {buildBenchmark,benchmarkProvider} from '../benchmark-provider.mjs'
 
-const date = '2026-12-30', epoch = Date.parse('2027-01-01T08:00:00Z')
+const date = '2026-12-30', epoch = Date.parse('2027-01-04T05:00:00Z')
 function fixture() {
   const daily = [], master = []
   for (let i=1; i<=701; i++) {
@@ -69,10 +69,11 @@ for (const [name,modify,reason] of [
 }
 
 const token = 'q'.repeat(40), auth = 'Bearer '+token
-function harness({env={},clock=()=>epoch,fetchRows,readCachedMarket=()=>({snapshot:{asOf:date}})}={}) {
+function harness({env={},clock=()=>epoch,fetchRows,fetchControl,readCachedMarket=()=>({snapshot:{asOf:date}})}={}) {
   const f = fixture(), calls=[]
-  const provider = benchmarkProvider({env:{KRX_API_KEY:'example-krx-key', BENCHMARK_SERVICE_TOKEN:token,
+  const provider = benchmarkProvider({env:{KRX_API_KEY:'example-krx-key', DATA_GO_KR_KEY:'test-control-key', BENCHMARK_SERVICE_TOKEN:token,
     KRX_BENCHMARK_LICENSE_SCOPE:'OWNER_SNAPSHOT_TRANSFER_STORAGE_DISPLAY',...env},clock,readCachedMarket,
+    fetchControl:fetchControl ?? (async()=>f.daily.map(r=>({code:r.ISU_CD}))),
     fetchRows: fetchRows ?? (async(_,key,day,ep)=>{
       assert.equal(key,'example-krx-key')
       calls.push({day,ep})
@@ -110,7 +111,7 @@ test('no earlier-day fallback, early live session, future, alias, duplicate, mal
   assert.equal((await h.call('latest','date='+date)).status,400)
   const next=harness({readCachedMarket:()=>({snapshot:null})})
   assert.equal((await next.call('latest','')).body.reason,'LATEST_DATE_UNAVAILABLE')
-  assert.equal((await next.call('snapshot','date=2026-12-29')).body.reason,'SOURCE_DATE_MISMATCH')
+  assert.equal((await next.call('snapshot','date=2026-12-29')).body.reason,'PUBLICATION_DAY_UNVERIFIED')
 })
 
 test('collapses concurrent dated reads, validates private summary, readback and process-scoped history',async()=>{
@@ -172,4 +173,48 @@ test('exact-day private collector rejects changed or paginated KRX response enve
   for (const data of [{OutBlock_1:[],nextCursor:'page2'}, {OutBlock_1:[],respCode:'429'}])
     await assert.rejects(readKrxRows(feed(data),'demo','20261230','stk_isu_base_info',{fullTable:true}),e=>e.code==='SCHEMA')
   assert.deepEqual(await readKrxRows(feed({OutBlock_1:[]}),'demo','20261230','stk_isu_base_info',{fullTable:true}),[])
+})
+
+test('withholds early KRX data before the next announced exchange business day, including year-end and holiday',async()=>{
+  for (const t of ['2026-12-30T22:00:00+09:00','2026-12-31T16:15:00+09:00','2027-01-01T16:15:00+09:00',
+    '2027-01-03T14:00:00+09:00','2027-01-04T07:59:59+09:00']){
+    const h=harness({clock:()=>Date.parse(t)})
+    assert.equal((await h.call()).status,409)
+    assert.equal(h.calls.length,0)
+  }
+  const eligible=harness({clock:()=>Date.parse('2027-01-04T08:00:00+09:00')})
+  assert.equal((await eligible.call()).status,200)
+})
+
+test('weekday alone does not prove a later exchange session; an observed later KOSPI market does',async()=>{
+  const f=fixture()
+  const h=harness({readCachedMarket:()=>({snapshot:{asOf:'2026-12-30',fetchedAt:new Date(epoch).toISOString(),
+    source:'KRX',stocks:f.daily.map(r=>({market:'KOSPI',code:r.ISU_CD,volume:300,close:100}))}}),
+    fetchRows:async(_,k,day,ep)=>ep==='stk_bydd_trd'?f.daily.map(r=>({...r,BAS_DD:day})):f.master.map(r=>({...r,LIST_DD:'20100101'}))})
+  assert.equal((await h.call('snapshot','date=2026-12-29')).status,200)
+  const missing=harness()
+  assert.equal((await missing.call('snapshot','date=2026-12-29')).body.reason,'PUBLICATION_DAY_UNVERIFIED')
+  assert.equal(missing.calls.length,0)
+})
+
+test('matching partial large KRX tables need the external dated totalCount control and exact code set',async()=>{
+  const population=fixture().daily.map(r=>({code:r.ISU_CD}))
+  for (const input of [[...population,{code:'900000'}],[...population.slice(1),{code:'900000'}],[...population.slice(1),population[1]]]) {
+    const h=harness({fetchControl:async()=>input})
+    assert.equal((await h.call()).body.reason,'UNIVERSE_CONTROL_MISMATCH')
+  }
+  assert.equal((await harness({env:{DATA_GO_KR_KEY:''}}).call()).body.reason,'UNIVERSE_CONTROL_NOT_CONFIGURED')
+  assert.equal((await harness({fetchControl:async()=>{throw Object.assign(new Error(),{code:'AUTH'})}}).call()).body.reason,'UNIVERSE_CONTROL_SOURCE_AUTH')
+  for(const params of [{fetchControl:async()=>[]},{fetchControl:async()=>{throw Error('protected upstream failure')}}]) {
+    assert.equal((await harness(params).call()).body.reason,'UNIVERSE_CONTROL_UNAVAILABLE')
+  }
+})
+
+test('reuses an existing same-date completed FSC population in QuantPort with no extra key or request',async()=>{
+  const f=fixture()
+  const h=harness({env:{DATA_GO_KR_KEY:''}, fetchControl:async()=>{throw Error('unexpected')},
+    readCachedMarket:()=>({snapshot:{source:'FSC',asOf:date,fetchedAt:new Date(epoch).toISOString(),
+      populationControl:{source:'FSC_TOTAL_COUNT',day:'20261230',total:2800,kospi:f.daily.length},
+      stocks:f.daily.map(r=>({code:r.ISU_CD,market:'KOSPI'}))}})})
+  assert.equal((await h.call()).status,200)
 })

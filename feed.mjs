@@ -96,7 +96,7 @@ async function fromKrx(fetchImpl, key, day, markets) {
   return stocks;
 }
 
-async function fromFsc(fetchImpl, key, day, markets) {
+export async function fromFsc(fetchImpl, key, day, markets, onComplete) {
   const url = new URL(FSC);
   // The portal displays both encoded and decoded versions of a key.
   const decoded = decodeURIComponent(key);
@@ -104,6 +104,7 @@ async function fromFsc(fetchImpl, key, day, markets) {
     serviceKey: decoded, basDt: day, resultType: 'json', numOfRows: '1000',
   });
   const stocks = [];
+  const seen = new Set();
   let total, received = 0;
   for (let page = 1; page <= 20; page++) {
     url.searchParams.set('pageNo', page);
@@ -123,11 +124,16 @@ async function fromFsc(fetchImpl, key, day, markets) {
     for (const row of rows) {
       const market = row.mrktCtg ?? row.mrktCls;
       check(row.basDt === day && typeof market === 'string');
+      check(typeof row.srtnCd === 'string' && /^[0-9A-Z]{6}$/.test(row.srtnCd) && !seen.has(row.srtnCd));
+      seen.add(row.srtnCd);
       if (markets.includes(market)) stocks.push(quote(row, 'FSC', day, market, decoded));
     }
     received += rows.length;
     check(received <= total);
-    if (received === total) return stocks;
+    if (received === total) {
+      if (onComplete) onComplete({source:'FSC_TOTAL_COUNT', day, total, kospi:stocks.filter(r=>r.market === 'KOSPI').length});
+      return stocks;
+    }
   }
   throw failure();
 }
@@ -155,13 +161,14 @@ export async function loadMarket({ env = process.env, fetchImpl = globalThis.fet
       if (provider.failed) continue;
       const { source, key, load } = provider;
       try {
-        const stocks = await load(fetchImpl, key, asOf.replaceAll('-', ''), markets);
+        let populationControl;
+        const stocks = await load(fetchImpl, key, asOf.replaceAll('-', ''), markets, proof=>{populationControl=proof;});
         if (!stocks.length) continue;
         if (new Set(stocks.map(s => s.code)).size !== stocks.length) throw failure('DUPLICATE');
         for (const market of markets) {
           if (stocks.filter(s => s.market === market).length < MIN_ROWS[market]) throw failure('PARTIAL');
         }
-        return { asOf, source, fetchedAt: now.toISOString(), stocks };
+        return { asOf, source, fetchedAt: now.toISOString(), stocks, ...(populationControl ? {populationControl} : {}) };
       } catch (error) {
         // Only controlled categories. Never log upstream bodies, URLs, quotes, or exception text.
         const why = error?.code
