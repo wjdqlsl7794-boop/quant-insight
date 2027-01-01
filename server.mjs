@@ -15,12 +15,12 @@ import {openFeed} from './open-feed.mjs'
 
 const publicFiles = new Map([
   ...['indices','etf'].flatMap(id=>[['/'+id+'.html',[id+'.html','text/html']],['/'+id+'.css',[id+'.css','text/css']]]),
-  ...['indices','etf','etf-v6','index-v6','screen-v6','financial-v6','analysis-v6','scenario-v6'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
+  ...['indices','etf','etf-v6','index-v6','screen-v6','financial-v6','analysis-v6','scenario-v6','basket-v8','comparison-v8','public-summary-v8','board-v8'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ...['replay-v5', 'definitions-v5', 'replay-engine-v5', 'sector-map', 'risk-snapshot', 'sectors', 'confirmation-v5', 'sector-data', 'screen-v5', 'risk-v5', 'fundamental-v5', 'sector-engine', 'financial-snapshot', 'sort-v5', 'desk-v5', 'route-v5'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ['/sectors.html',['sectors.html','text/html']],['/sectors.css',['sectors.css','text/css']],['/desk-v5.css',['desk-v5.css','text/css']],
   ...['stocks','backtest','methodology','calendar'].map(id=>['/'+id+'.html',[id+'.html','text/html']]),
   ...['stocks','stock-engine','backtest','backtest-engine','methodology','calendar','calendar-engine','price-cache','study-snapshot','study-view','long-history','kalman','kalman-view','episodes','episode-math'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
-  ...['stocks','backtest','guide','kalman','episodes'].map(id=>['/'+id+'.css',[id+'.css','text/css']]),
+  ...['stocks','backtest','guide','kalman','episodes','board-v8'].map(id=>['/'+id+'.css',[id+'.css','text/css']]),
   ['/lab.html',['lab.html','text/html']],['/terminal.css',['terminal.css','text/css']],
   ...['terminal','overview','lab','lab-math','kr-model','index-strategies','terminal-chart','intelligence','macro-desk','initial-edition','style-math','style-lab'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ...['intelligence','macro-desk','style-lab'].map(id=>['/'+id+'.css',[id+'.css','text/css']]),
