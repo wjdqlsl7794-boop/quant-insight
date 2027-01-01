@@ -148,6 +148,10 @@ $('etfOwner').onclick=async()=>{
     const r=await fetch('/api/styles',{cache:'no-store',signal:AbortSignal.any([request.signal,AbortSignal.timeout(90000)])})
     const d=await r.json()
     if(r.status===401){$('etfPrivateState').innerHTML='<a href="/admin">관리자 로그인</a> 후 다시 조회하세요.';return}
+    if(d.error==='ACCESS_SETUP'){
+      $('etfPrivateState').textContent='관리자 로그인 설정이 필요합니다. 공개 시세와 별도로 관리됩니다.'
+      return
+    }
     if(d.source!=='KRX'||!r.ok)throw Error()
     if(asOf&&d.asOf!==asOf&&d.errors?.ETF!=='AUTH'){
       $('etfPrivateState').textContent='선택일 '+asOf+'과 관리자 시세일 '+d.asOf+'이 달라 비교를 보류합니다.'

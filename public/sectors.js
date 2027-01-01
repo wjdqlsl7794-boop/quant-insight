@@ -105,30 +105,45 @@ function selection(){
 }
 
 function render(){
+  const dates=tape.slice(1).map(d=>[d.date,d.date]).reverse()
+  if(!state.date)state.date=tape.at(-1)?.date
   state.i=tape.findIndex(d=>d.date===state.date)
-  if(state.i<1){state.i=tape.length-1;state.date=tape[state.i].date}
+  if(state.i<1){
+    status.textContent='기준일 확인 필요'
+    root.innerHTML=card('섹터 비교 보류','직전 신호일과 선택한 성과일이 모두 필요합니다.',
+      '<p>'+safe(state.date||'선택일')+' 기준 자료가 없습니다. 다른 거래일을 선택하세요.</p>'+
+      choices('date','성과 기준일',[[state.date,'거래일 선택'],...dates],state.date))
+    return
+  }
   if(!screenFactors.includes(state.factor))state.factor='momentum'
   report=sectorReport(tape,{...state,financials,screen:screenV6,factorList:screenFactors,
     fields:['value','growth','quality','momentum','lowVol','small','profitability','investment','lowBeta','liquid']})
   const r=report
   const available=Object.entries(periods).filter(([p,key])=>r.rows.some(row=>finite(row[key])))
-  if(!available.some(([p])=>p===state.period))state.period=available.at(-1)?.[0]??'1D'
+  const periodMissing=!available.some(([p])=>p===state.period)
   const key=periods[state.period]
   const screens=r.rows.filter(row=>finite(row.exposure[state.factor]?.z)).sort((a,b)=>b.exposure[state.factor].z-a.exposure[state.factor].z)
-  if(!r.rows.some(row=>row.sector===state.sector))state.sector=screens.find(row=>row.exposure[state.factor].n>=(state.cut==='top10'?20:10))?.sector??screens[0]?.sector??r.rows[0]?.sector??'ALL'
-  const dates=tape.slice(1).map(d=>[d.date,d.date]).reverse()
-  const controls='<div class="secFilters">'+choices('date','성과 기준일',dates,state.date)+choices('market','시장',[['ALL','전체'],['KOSPI','KOSPI'],['KOSDAQ','KOSDAQ']],state.market)+choices('w','가중 방식',[['vw','시가총액가중'],['ew','동일가중']],state.w)+choices('factor','스타일',screenFactors.map(k=>[k,label(k)]),state.factor)+choices('sector','섹터',r.rows.map(row=>[row.sector,row.sector]),state.sector)+choices('cut','섹터 내 선정',[['base','상하위 20%'],['quintiles','5분위 양단'],['top10','Top · Bottom 10'],['long20','상위 20%'],['long10','Top 10'],['all','전체 적격군'],['top20','상위 20개'],['top30','상위 30개'],['top50','상위 50개'],['bottom10','하위 10개'],['bottom20','하위 20개']],state.cut)+'</div>'
+  if(!state.sector||state.sector==='ALL')state.sector=screens.find(row=>row.exposure[state.factor].n>=(state.cut==='top10'?20:10))?.sector??screens[0]?.sector??r.rows[0]?.sector??'ALL'
+  const options=r.rows.map(row=>[row.sector,row.sector])
+  const sectorMissing=!r.rows.some(row=>row.sector===state.sector)
+  if(sectorMissing)options.unshift([state.sector,'업종 선택'])
+  const controls='<div class="secFilters">'+choices('date','성과 기준일',dates,state.date)+choices('market','시장',[['ALL','전체'],['KOSPI','KOSPI'],['KOSDAQ','KOSDAQ']],state.market)+choices('w','가중 방식',[['vw','시가총액가중'],['ew','동일가중']],state.w)+choices('factor','스타일',screenFactors.map(k=>[k,label(k)]),state.factor)+choices('sector','섹터',options,state.sector)+choices('cut','섹터 내 선정',[['base','상하위 20%'],['quintiles','5분위 양단'],['top10','Top · Bottom 10'],['long20','상위 20%'],['long10','Top 10'],['all','전체 적격군'],['top20','상위 20개'],['top30','상위 30개'],['top50','상위 50개'],['bottom10','하위 10개'],['bottom20','하위 20개']],state.cut)+'</div>'
   const currentKst=new Date(Date.now()+9*3600000).toISOString().slice(0,10)
   const age=(Date.parse(currentKst)-Date.parse(tape.at(-1).date))/86400000
   status.textContent=r.date+' · 신호 '+r.signal+(age>1?' · 최신 시세 '+age+'일 경과':'')+(stale?' · 이전 저장본':'')+(financeDelay?' · 공시 정정 대조 지연':'')
   const note='<p>업종 공표본 '+(r.release??'미확인')+' · 전일 거래 종목 '+pretty(r.total)+'개 중 '+pretty(r.mapped)+'개 분류 · 시총 '+percentile(r.capShare)+' · 미분류 '+(r.total-r.mapped)+'개 · 기여도 산출 '+r.rows.filter(s=>finite(s.impact)).length+'/'+r.rows.length+'개 섹터</p>'
   if(!r.rows.length){root.innerHTML=controls+note+'<p>기준일 이전 45일 안에 검증된 업종 분류가 없습니다. 이전 기준일을 선택하세요.</p>';return}
+  if(sectorMissing){
+    root.innerHTML=controls+note+card('섹터 비교 보류',safe(state.date),
+      '<p>'+safe(state.sector)+' 업종의 해당일 분류를 확인할 수 없습니다. 섹터나 시장을 다시 선택하세요.</p>')
+    return
+  }
   const ranked=r.rows.filter(row=>finite(active(row,key))).sort((a,b)=>active(b,key)-active(a,key))
   const lead=ranked[0],top=screens[0],flow=r.rows.filter(row=>finite(row.impact)).sort((a,b)=>b.impact-a.impact)[0]
   function stat(tag,r,value){return '<div><span>'+tag+'</span>'+(r?select(r.sector)+'<strong>'+value+'</strong>':'<strong>표본 부족</strong>')+'</div>'}
   const head='<div class="secSummary">'+stat(state.period+' 초과수익 1위',lead,lead&&num(active(lead,key),v=>signed(v*100)+'%p'))+stat(label(state.factor)+' 노출 1위',top,top&&num(top.exposure[state.factor].z,x=>signed(x)+'σ'))+stat('당일 시장 기여 1위',flow,flow&&num(flow.impact,bp))+'</div>'
   const sync='<label class="secSync"><input type="checkbox" id="syncBars" '+(chartByTable?'checked':'')+'> 순위표 정렬 연동</label>'
-  const chart=card('코스피 대비 초과수익',choices('period','수익률 기간',available.map(([p])=>[p,p]),state.period),sync+'<div id="secBars">'+bars(ranked)+'</div>')
+  const chart=card('코스피 대비 초과수익',choices('period','수익률 기간',[...(periodMissing?[[state.period,state.period+' · 자료 부족']]:[]),...available.map(([p])=>[p,p])],state.period),sync+'<div id="secBars">'+bars(ranked)+'</div>')
   const prior=tape[state.i-1]
   const ratios=valuationBySector(prior.stocks,r.sectors,financialMap(financeDelay?null:financials,r.signal,prior.stocks,r.sectors),state.market,state.w)
   const mult=x=>x.toFixed(2)+'배'
