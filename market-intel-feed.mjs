@@ -127,7 +127,7 @@ async function loadExtremes({archive,dates,fetchImpl,signal,now,today}){
   }
   return out
 }
-async function archive({fetchImpl,signal,snapshot,now,today}){
+async function archive({fetchImpl,signal,snapshot,now,today,pricesOnly=false}){
   const catalog=await read(fetchImpl,catalogURL,signal)
   const archive=catalog.daily_archive
   const days=archive?.quotes_available_dates??archive?.patterns?.find(x=>x.key==='quotes_csv')?.available_dates
@@ -160,7 +160,7 @@ async function archive({fetchImpl,signal,snapshot,now,today}){
       }
     }
   }
-  const [extremes]=await Promise.all([loadExtremes({archive,dates,fetchImpl,signal,now,today}),...Array.from({length:4},worker)])
+  const [extremes]=await Promise.all([pricesOnly?new Map():loadExtremes({archive,dates,fetchImpl,signal,now,today}),...Array.from({length:4},worker)])
   return {dates,values,extremes,published:catalog.generated_at??null}
 }
 
@@ -206,4 +206,22 @@ export async function publicHistory({fetchImpl,now,today,snapshot}){
     read(fetchImpl,bls+'bls.ics',signal,'text/calendar').catch(()=>'')
   ])
   return {quotes,...indices,summary,events:calendar(ics,now)}
+}
+
+// Price-only, non-commercial observations. Validation is identical to the market
+// panel. Reject incomplete windows rather than joining across missing sessions.
+export async function equityWindow(fetchImpl=fetch,now=new Date()){
+  const signal=AbortSignal.timeout(50000),today=new Date(+now+32400000).toISOString().slice(0,10)
+  const [panel,index]=await Promise.all([archive({fetchImpl,signal,now,today,pricesOnly:true}),
+    read(fetchImpl,base+'market_index_history.json',signal).then(d=>indexSeries(d,today))])
+  const {dates,values}=panel
+  const span=index.filter(i=>i.date>=dates[0]&&i.date<=dates.at(-1))
+  check(dates.length>=2&&span.length===dates.length)
+  const days=dates.map((date,i)=>{
+    const entry=values.get(date)
+    check(entry?.source==='AIK'&&entry.asOf===date&&span[i].date===date)
+    check(!i||Date.parse(date)-Date.parse(dates[i-1])<=14*86400000)
+    return {date,kospi:span[i].value,stocks:entry.stocks.map(({code,name,market,close,cap,value,rate})=>({code,name,market,close,cap,value,rate}))}
+  })
+  return {source:'한국주식데이터 · 금융위원회 공공데이터포털',license,url,asOf:dates.at(-1),checkedAt:now.toISOString(),days}
 }
