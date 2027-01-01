@@ -81,18 +81,65 @@ function fixture({fault='',revision=0}={}) {
     const u=new URL(raw)
     if(u.hostname==='sdmx.oecd.org') return new Response(cli+months.map(i=>'KOR,M,LI,AA,H,'+month(i)+','+(90+i*.1+(i===67?revision:0))).join('\n'))
     if(u.hostname!=='ecos.bok.or.kr') throw Error(raw)
-    const [table,,,,code]=u.pathname.split('/').slice(-5)
+    const [table,,start,end,code]=u.pathname.split('/').slice(-5)
     const semi=code==='3091AA',kospi=code==='0001000',cd=code==='010502000'
     const row=(semi?months.map(i=>({date:month(i),value:100+i**2,i})):days).map(({date,value,i})=>({
       STAT_CODE:table,ITEM_CODE1:code,ITEM_NAME1:semi?'반도체':kospi?'KOSPI지수':cd?'CD(91일)':'국고채(3년)',
       STAT_NAME:semi?'3.3.1.1.1. 수출금액지수':'일별',TIME:date.replaceAll('-',''),
       DATA_VALUE:semi||kospi?value:cd?2:2+i*.01,
       UNIT_NAME:semi?(fault==='unit'?'2015=100':'2020=100'):kospi?'1980.01.04=100 ':'연%'
-    }))
-    if(cd&&fault==='monthEnd')row.pop()
+    })).filter(r=>r.TIME>=start&&r.TIME<=end)
+    if(cd&&fault==='monthEnd'&&end==='20210909')row.pop()
     return Response.json({StatisticSearch:{list_total_count:row.length,row}})
   }
 }
+test('ECOS pages span disjoint calendar ranges with bounded rows and one transient retry per series',async()=>{
+  const fixtureRead=fixture(),windows=[],tries=[]
+  const fetchImpl=async raw=>{
+    const u=new URL(raw)
+    if(u.hostname==='ecos.bok.or.kr'&&u.pathname.endsWith('/010200000')){
+      const [limit,,,start,end]=u.pathname.split('/').slice(-6)
+      tries.push([limit,start,end])
+      if(tries.length===1)return new Response(null,{status:503})
+      windows.push([start,end])
+    }
+    return fixtureRead(raw)
+  }
+  const result=await collectMacro({env,fetchImpl,now,kospi:days})
+  assert.deepEqual(windows,[['20191001','20210909'],['20171001','20190930'],['20160101','20170930']])
+  assert.deepEqual(tries[0],tries[1])
+  assert.ok(tries.every(([limit])=>limit==='750'))
+  assert.equal(result.providers.find(p=>p.id==='KTB3').coverage,days.length)
+  assert.equal(result.krProxy.series.length,21)
+  assert.equal(result.kr.coverage,3)
+})
+test('ECOS rejects partial pages, never retries throttling or reveals URLs and preserves prior signals',async()=>{
+  const fixtureRead=fixture()
+  const previous=await collectMacro({env,fetchImpl:fixtureRead,now,kospi:days})
+  let throttled=0
+  const fetchImpl=async raw=>{
+    const u=new URL(raw)
+    if(u.pathname.endsWith('/010502000')){
+      throttled++
+      return Response.json({RESULT:{CODE:'ERROR-602',MESSAGE:raw}})
+    }
+    if(u.pathname.endsWith('/010200000')&&u.pathname.includes('/20171001/')){
+      const payload=await (await fixtureRead(raw)).json()
+      payload.StatisticSearch.list_total_count++
+      return Response.json(payload)
+    }
+    return fixtureRead(raw)
+  }
+  const result=await collectMacro({env,fetchImpl,now,kospi:days,previous})
+  const cd=result.providers.find(p=>p.id==='CD91')
+  assert.equal(cd.status,'LIMIT')
+  assert.equal(cd.diagnostic,'ERROR-602')
+  assert.equal(throttled,1)
+  assert.equal(result.providers.find(p=>p.id==='KTB3').status,'INVALID')
+  assert.ok(result.krProxy.retained&&result.krProxy.stale)
+  assert.deepEqual(result.krProxy.series,previous.krProxy.series)
+  assert.ok(!JSON.stringify(result).includes(env.ECOS_API_KEY))
+})
 test('isolated KCS outage never promotes ECOS proxy; separate 4-variable series, revision and immutable prior',async()=>{
   const a=await collectMacro({env,now,fetchImpl:fixture()})
   const b=finalizeMacro({macro:a,kospi:days})
@@ -131,4 +178,17 @@ test('pulse uses live 18 month observations and isolates upstream failures',asyn
   assert.equal(called,10)
   assert.equal(result.length,3)
   assert.equal(result.find(p=>p.id==='CURVE_US').monthChange,1)
+})
+
+test('an unavailable archive edge falls back to the same public revision via GitHub without credentials',async()=>{
+  const {remoteArchive,forLedger}=await import('../archive.mjs')
+  const {initial}=await import('../public/initial-edition.js')
+  const snap=JSON.parse(JSON.stringify(forLedger(initial)))
+  const urls=[]
+  const restored=await remoteArchive(async(url,options)=>{
+    urls.push([new URL(url).hostname,options.credentials,options.headers.Accept])
+    return urls.length===1?new Response('',{status:503}):Response.json(snap)
+  },new Date(initial.checkedAt))
+  assert.deepEqual(restored,snap)
+  assert.deepEqual(urls,[['raw.githubusercontent.com','omit','application/json'],['api.github.com','omit','application/vnd.github.raw+json']])
 })
