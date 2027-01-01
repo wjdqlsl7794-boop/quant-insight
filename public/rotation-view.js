@@ -11,7 +11,7 @@ const recent=(n,fn)=>group(horizons.map(m=>[m,m+'M']),n,fn,'스타일 비교 기
 const basis=(rel,fn)=>group([[true,'코스피 대비'],[false,'절대수익']],rel,fn,'스타일 수익률 기준')
 const modeEntries=[[1,'다음 달'],[0,'같은 달']]
 const tip=(title,detail)=>{const box=node('div','','insight');box.append(node('b',title),node('span',detail));return box}
-const fmtHit=v=>Number.isFinite(v)?Math.round(v*100)+'%':'—'
+const fmtHit=v=>Number.isFinite(v)?Math.round(v*100)+'%':'표본 부족'
 function note(text){return node('p',text,'pad fine')}
 
 function phaseCards(panel,results,current,selected,rel,choose){
@@ -159,6 +159,7 @@ export function mountRotation(){
       drawPanel(panel,indices,series,'WMI500 · WISE · KRX',[['WMS30','WMS40'],['WSI0601','WSI0201'],['IKS500','IKS200'],['IKS225','IKS200']])
     }
     if(dg)panel.append(momentum(dg,series))
+    if(!indices&&!dg)panel.append(note('이 기기에 보존된 국내 지수 자료가 없습니다. 한국 스타일에서 공개 가격 기반 분석을 볼 수 있습니다.'))
     const root=byId('portfolioView')
     root.replaceChildren()
     if(!portfolio){root.append(note('규모·가치·수익성·투자·모멘텀의 양쪽 포트폴리오를 보려면 월별 구성 원본을 가져오세요.'));return}

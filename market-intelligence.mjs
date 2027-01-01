@@ -1,4 +1,6 @@
 // AIK-derived, non-commercial analytics. No personal, vendor, KRX admin or row-level inputs in output.
+import {extraDefinitions,addPriceStyles} from './price-portfolios.mjs'
+import {koreaModel} from './public/kr-model.js'
 import {publicHistory,newExtremes,url,license,indexURL} from './market-intel-feed.mjs'
 
 const finite=Number.isFinite
@@ -16,6 +18,7 @@ const isoKST=now=>new Date(now.getTime()+32400000).toISOString().slice(0,10)
 const days=(a,b)=>(Date.parse(a)-Date.parse(b))/86400000
 const dateValid=d=>/^20\d\d-\d\d-\d\d$/.test(d)&&finite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d
 const styleDefinitions={
+  ...extraDefinitions,
   large:['대형주','전일 시가총액 상위 1/3'],mid:['중형주','전일 시가총액 중위 1/3'],small:['소형주','전일 시가총액 하위 1/3'],
   momentum:['모멘텀','전일까지 20거래일 복리수익률 상위 20%'],lowVol:['저변동성','전일까지 20거래일 등락률 표준편차 하위 20%'],
   market:['전체','전일 시가총액이 있는 코스피·코스닥 종목']
@@ -40,7 +43,13 @@ function summarize(stocks,date){
   const caps=stocks.filter(s=>s.cap>0).sort(byCap).map(s=>s.cap)
   const total=sum(caps)
   const share=k=>caps.length>=k&&total>0?sum(caps.slice(0,k))/total:null
-  return {date,n,up,down,flat:n-up-down,breadth:up/n,decline:down/n,
+  // Do not impute a missing constituent's weight or a missing turnover.
+  const semis=stocks.filter(s=>s.code==='005930'||s.code==='000660')
+  const turnover=stocks.map(s=>s.value)
+  const totalTraded=turnover.every(x=>Number.isSafeInteger(x)&&x>=0)?sum(turnover):null
+  const turnoverTop10=totalTraded>0?sum(turnover.sort((a,b)=>b-a).slice(0,10))/totalTraded:null
+  const semiShare=semis.length===2&&semis.every(s=>s.cap>0)&&total?sum(semis.map(s=>s.cap))/total:null
+  return {turnoverTop10,semiShare,date,n,up,down,flat:n-up-down,breadth:up/n,decline:down/n,
     median:(rates[Math.floor((n-1)/2)]+rates[Math.floor(n/2)])/2,dispersion:sd(rates),
     top2:share(2),top5:share(5),top10:share(10),ew:null,vw:null,allEW:mean(rates),
     matched:0,priorCapCoverage:null,contribution:null,exTop10:null,
@@ -65,7 +74,7 @@ export function marketRisk(trailing){
   const parts={volatility:z('vol5'),dispersion:z('dispersion'),breadth:z('breadth',-1),concentration:z('top10')}
   return Object.values(parts).every(finite)?parts:null
 }
-function compare(today,prior,window,m,styles){
+function compare(today,prior,window,m,styles,focus){
   const rows=prior.stocks.filter(s=>s.cap>0).sort(byCap).map(s=>({
     code:s.code,cap:s.cap,r:today.byCode.has(s.code)?today.byCode.get(s.code).rate/100:null
   }))
@@ -77,15 +86,35 @@ function compare(today,prior,window,m,styles){
   const market=add('market',rows)
   if(!market)return
   Object.assign(m,{vw:market.vw,ew:market.ew,matched:market.n,priorCapCoverage:market.coverage,baseDate:prior.date})
-  const top=rows.slice(0,10),rest=weighted(rows.slice(10))
-  if(top.every(s=>finite(s.r))&&rest){
-    m.contribution=sum(top.map(s=>s.cap*s.r))/sum(rows.filter(s=>finite(s.r)).map(s=>s.cap))
-    m.exTop10=rest.vw
+  const matched=rows.filter(s=>finite(s.r)), capital=sum(matched.map(s=>s.cap))
+  for(const k of [2,5,10]){
+    const top=rows.slice(0,k),rest=weighted(rows.slice(k))
+    if(top.every(s=>finite(s.r))&&rest){
+      m[k===10?'contribution':'contribution'+k]=sum(top.map(s=>s.cap*s.r))/capital
+      m['exTop'+k]=rest.vw
+    }
+  }
+  // Transient, derived rankings only. Never put issuer information in the ledger.
+  if(focus){
+    const ranked=matched.map(s=>({name:today.byCode.get(s.code).name,impact:s.cap*s.r/capital}))
+      .filter(s=>s.name).sort((a,b)=>b.impact-a.impact)
+    focus.leaders=[...ranked.filter(s=>s.impact>0).slice(0,4),...ranked.filter(s=>s.impact<0).slice(-4).reverse()]
+    focus.surges=[]
+    if(window.length>=20)for(const s of today.stocks){
+      if(!s.name||!(s.value>=1e10))continue
+      const series=window.slice(-20).map(d=>d.byCode.get(s.code)?.value)
+      if(!series.every(x=>Number.isSafeInteger(x)&&x>0))continue
+      const multiple=s.value/mean(series)
+      if(multiple>=2)focus.surges.push({name:s.name,multiple})
+    }
+    focus.surges=focus.surges.sort((a,b)=>b.multiple-a.multiple).slice(0,6)
   }
   for(const [i,id] of ['large','mid','small'].entries()){
     add(id,rows.slice(Math.floor(i*rows.length/3),Math.floor((i+1)*rows.length/3)))
   }
-  if(window.length!==20)return
+  if(window.length<20)return
+  addPriceStyles(rows,window,add)
+  window=window.slice(-20)
   const ranked=[]
   for(const row of rows){
     const series=window.map(d=>d.byCode.get(row.code))
@@ -112,7 +141,7 @@ function movingAverage(window,metric,k){
 }
 const indexBy=(rows,field)=>new Map(rows.map(r=>[r[field],r]))
 // Calendar adjacency is required. Never bridge a missing CSV or apply today's market cap to yesterday.
-export function marketSeries({snapshots,dates,kospi=[],summary,previous,today}){
+export function marketSeries({snapshots,dates,kospi=[],summary,extremeHistory,previous,today}){
   const ordered=snapshots.filter(s=>valid(s,today)).sort((a,b)=>a.asOf.localeCompare(b.asOf))
   const asOf=ordered.at(-1)?.asOf
   if(!asOf||new Set(ordered.map(s=>s.asOf)).size!==ordered.length)return null
@@ -123,6 +152,7 @@ export function marketSeries({snapshots,dates,kospi=[],summary,previous,today}){
   const history=indexBy((previous?.history??[]).filter(m=>m.date<=asOf).map(m=>({...m})),'date')
   const styles=Object.fromEntries(Object.keys(styleDefinitions).map(id=>[id,
     indexBy((previous?.styles?.find(s=>s.id===id)?.series??[]).filter(p=>p.date<=asOf),'date')]))
+  const focus={}
   let window=[]
   for(const s of ordered){
     const date=s.asOf,prior=window.at(-1)
@@ -132,12 +162,12 @@ export function marketSeries({snapshots,dates,kospi=[],summary,previous,today}){
     const old=history.get(date)
     if(window.length){
       for(const id of Object.keys(styles)){
-        if(window.length>=20||!['momentum','lowVol'].includes(id))styles[id].delete(date)
+        if(window.length>=(id==='longTrend'?252:20)||['market','large','mid','small'].includes(id))styles[id].delete(date)
       }
-      compare(current,prior,window.slice(-20),metric,styles)
+      compare(current,prior,window.slice(-252),metric,styles,date===asOf?focus:null)
     }
     else if(old){
-      for(const key of ['vw','ew','matched','priorCapCoverage','contribution','exTop10','baseDate'])
+      for(const key of ['vw','ew','matched','priorCapCoverage','contribution','exTop10','baseDate','contribution2','contribution5','exTop2','exTop5'])
         if(old[key]!=null)metric[key]=old[key]
     }
     window.push(current)
@@ -148,7 +178,7 @@ export function marketSeries({snapshots,dates,kospi=[],summary,previous,today}){
         metric['ma'+n+'N']=old['ma'+n+'N']
       }
     }
-    const extremes=newExtremes(summary,date)
+    const extremes=newExtremes(summary,date)??extremeHistory?.get(date)
     if(extremes)Object.assign(metric,extremes)
     else if(old?.universe52)for(const k of ['high52','low52','high52Count','low52Count','universe52'])metric[k]=old[k]
     history.set(date,metric)
@@ -174,7 +204,7 @@ export function marketSeries({snapshots,dates,kospi=[],summary,previous,today}){
       if(m.riskComponents)m.riskZ=mean(Object.values(m.riskComponents))
     }
   }
-  return {asOf,metrics:series.at(-1),history:series,
+  return {...focus,asOf,metrics:series.at(-1),history:series,
     styles:Object.entries(styles).map(([id,points])=>({id,label:styleDefinitions[id][0],
       detail:styleDefinitions[id][1],series:[...points.values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(-1250)}))}
 }
@@ -183,13 +213,16 @@ export function makeBrief({market,macro,previous,now,slot}){
   const date=isoKST(now)
   const {metrics:m,asOf,events=[]}=market
   const provisional=slot==='closing'&&(!m||asOf!==date)
-  const info={slot,date,provisional,generatedAt:now.toISOString(),events}
+  const kr=koreaModel(macro||{})?.series?.at(-1)
+  const phase={Recovery:'회복',Expansion:'확장',Slowdown:'후퇴',Contraction:'수축'}[kr?.regime]
+  const domestic=phase&&kr.month<date.slice(0,7)?kr.month+' 한국 '+phase+' · 지수 '+kr.level.toFixed(3):null
+  const info={slot,date,provisional,generatedAt:now.toISOString(),events,domestic}
   if(!m)return {...info,lines:['국내 확정 종가 수신 대기','시장 확산도 산출 보류','집중도 산출 보류'],
     risk:'자료 부족',changes:'이전 브리핑 없음',tactical:'시세 확인 전 판단 보류',rotation:'산출 보류'}
   const prior=previous?.metrics
   const lines=[
     '상승 '+pct(m.breadth,1)+' · 하락 '+pct(m.decline,1)+' · 등락률 중앙값 '+pct(m.median),
-    finite(m.vw)?'시총가중 '+pct(m.vw)+' · 동일가중 '+pct(m.ew)+' · 상위 10종목 제외 '+pct(m.exTop10)
+    finite(m.vw)?'시총가중 '+pct(m.vw)+' · 동일가중 '+pct(m.ew)+(finite(m.exTop10)?' · 상위 10종목 제외 '+pct(m.exTop10):'')
       :'전체 평균 등락률 '+pct(m.allEW)+' · 전일 시총 대조 대기',
     '시총 상위 10종목 비중 '+pct(m.top10,1)+(finite(m.top10Change)?' · 전일 대비 '+pp(m.top10Change):'')+
       (finite(m.contribution)?' · 수익 기여 '+pp(m.contribution):'')
@@ -205,7 +238,7 @@ export function makeBrief({market,macro,previous,now,slot}){
   const conditions=us?.blocks?.[4]
   const finance=finite(conditions)&&dateValid(us.month+'-01')&&us.month<date.slice(0,7)
     ?' · 미국 금융여건(−NFCI) Z '+conditions.toFixed(2)+' ('+us.month+')':''
-  const risk='종목 간 표준편차 '+pct(m.dispersion)+' · 20일 연율변동성 '+pct(m.volatility,1)+
+  const risk='종목 간 표준편차 '+pct(m.dispersion)+(finite(m.volatility)?' · 20일 연율변동성 '+pct(m.volatility,1):'')+
     (finite(m.riskZ)?' · 시장 위험 평균 Z '+m.riskZ.toFixed(2):'')+finance
   let tactical='등락률 중앙값과 상위 10종목 제외 성과의 방향을 함께 확인하세요.'
   if(market.stale||provisional)tactical=asOf+' 종가 기준입니다. 신규 종가 확인 전 당일 방향 판단을 보류합니다.'
@@ -222,13 +255,13 @@ export async function collectMarket({now=new Date(),fetchImpl=globalThis.fetch,p
   const today=isoKST(now),checkedAt=now.toISOString()
   if(previous?.source!=='AIK'||previous.asOf>today||!previous?.metrics)previous=null
   if(!valid(snapshot,today))snapshot=null
-  const {quotes,kospi:observations,summary,events}=await publicHistory({fetchImpl,now,today,snapshot})
+  const {quotes,kospi:observations,indexMonths,summary,events}=await publicHistory({fetchImpl,now,today,snapshot})
   const dates=quotes?.dates??[]
   const inputs=quotes?.values??new Map()
   if(snapshot)inputs.set(snapshot.asOf,snapshot)
   const kospi=observations.length&&observations.at(-1).date>=(previous?.kospi?.at(-1)?.date??'')
     ?observations:previous?.kospi??[]
-  const calculated=marketSeries({snapshots:[...inputs.values()],dates,kospi,summary,previous,today})
+  const calculated=marketSeries({snapshots:[...inputs.values()],dates,kospi,summary,extremeHistory:quotes?.extremes,previous,today})
   const preserve=!!previous&&(!calculated||calculated.asOf<previous.asOf||
     (calculated.asOf===previous.asOf&&!finite(calculated.metrics.vw)&&finite(previous.metrics.vw)))
   const values=preserve?previous:calculated??{asOf:null,metrics:null,styles:[],history:[]}
@@ -236,8 +269,13 @@ export async function collectMarket({now=new Date(),fetchImpl=globalThis.fetch,p
   const stale=preserve||!asOf||days(today,asOf)>1||dates.at(-1)>asOf
   const status=preserve?'cached':!asOf?'unavailable':!quotes||!observations.length||inputs.size<dates.length||
     !finite(values.metrics.vw)?'partial':'ok'
-  const market={...values,source:'AIK',url,license,indexURL,checkedAt,stale,status,kospi,events,
-    version:'KR_PUBLIC_MARKET_V1',lastSuccess:preserve?previous.lastSuccess:asOf?checkedAt:null,
+  const disclosureThrough=summary?.disclosure_through_iso
+  const disclosures=dateValid(disclosureThrough)&&disclosureThrough<=today&&Array.isArray(summary.top_disclosures)?
+    summary.top_disclosures.filter(v=>typeof v?.name==='string'&&typeof v.label==='string'&&
+      /^https:\/\/dart\.fss\.or\.kr\/dsaf001\/main\.do\?rcpNo=\d{14}$/.test(v.url))
+      .slice(0,5).map(({name,label,url})=>({name:name.slice(0,80),label:label.slice(0,60),url})):[]
+  const market={...values,...(indexMonths?.length?{indexMonths}:{}),disclosures,disclosureThrough:disclosures.length?disclosureThrough:null,source:'AIK',url,license,indexURL,checkedAt,stale,status,kospi,events,
+    version:'KR_PUBLIC_MARKET_V2',lastSuccess:preserve?previous.lastSuccess:asOf?checkedAt:null,
     archive:{requested:dates.length,received:dates.filter(d=>inputs.has(d)).length,first:dates[0]??null,last:dates.at(-1)??null},
     credit:'한국주식데이터(aikstockdata.com) · 원천 금융감독원 DART 및 금융위원회 공공데이터포털 · 비영리 이용 · T+1 종가'}
   market.brief=makeBrief({market,macro,previous,now,slot})

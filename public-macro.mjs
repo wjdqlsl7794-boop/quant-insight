@@ -1,5 +1,6 @@
 // Separate from Frozen Model B: only the 4-way classifier is shared.
 import {phase} from './public/regime-model.js'
+import {KR_MODEL_ID} from './public/kr-model.js'
 const DAY=86400000
 const mean=xs=>xs.reduce((a,b)=>a+b,0)/xs.length
 function variance(xs) {
@@ -139,18 +140,21 @@ function spreadAtMonthEnd(a,b,cutoff) {
   return monthly(difference(a,b),cutoff).filter(p=>x.get(p.date)===y.get(p.date))
 }
 function makeRisk(id,label,unit,url,rows,today,source) {
-  const last=rows.at(-1),prior=rows.at(-2)
+  const weekly=id==='NFCI',window=weekly?52:252
+  const last=rows.at(-1),prior=weekly?null:rows.at(-2),week=rows.at(weekly?-2:-6)
   if(!last) return null
   const {value,date}=last
   const month=shift(monthOf(date),-1)
   const target=month+'-'+String(Math.min(+date.slice(-2),+lastDay(month).slice(-2))).padStart(2,'0')
   const base=rows.findLast(p=>p.date<=target && Date.parse(target)-Date.parse(p.date)<=7*DAY)
   const rate=unit.startsWith('%')
-  const pct=p=>!rate&&p?.value>0?100*(value/p.value-1):null
+  const pct=p=>!rate&&!weekly&&p?.value>0?100*(value/p.value-1):null
   return {id,label,unit,url,source,value,date,change:prior?value-prior.value:null,changePct:pct(prior),
+    frequency:weekly?'W':'D',zWindow:window,
+    weekChange:week?value-week.value:null,weekChangePct:pct(week),weekDate:week?.date??null,
     monthChange:base?value-base.value:null,monthChangePct:pct(base),monthDate:base?.date??null,
-    changeUnit:rate?'%p':unit,z:rows.length>=252?zscore(rows.slice(-252).map(p=>p.value)):null,
-    stale:Date.parse(today)-Date.parse(date)>7*DAY}
+    changeUnit:rate?'%p':unit,z:rows.length>=window?zscore(rows.slice(-window).map(p=>p.value)):null,
+    stale:Date.parse(today)-Date.parse(date)>(weekly?16:7)*DAY}
 }
 function validate(rows,start,end,low,high,monthly=false) {
   const seen=new Set(),out=[]
@@ -198,12 +202,12 @@ function fredRows(id,observations,start,end) {
 }
 // Keyless official downloads are grouped by native frequency. Do not
 // fall back on credential rejection or throttling. No disk or HTTP cache.
-function publicDownload(fetchImpl) {
+function publicDownload(fetchImpl,historyFrom='2016-01') {
   const pending=new Map()
   return async(id,end,pulse=false)=>{
     const [,frequency='D']=descriptor(id)
     const ids=id===cliId?[id]:Object.keys(fred).filter(key=>(fred[key][1]??'D')===frequency)
-    const start=pulse?shift(monthOf(end),-18)+'-01':id===cliId?'2016-01-01':'2015-01-01'
+    const start=pulse?shift(monthOf(end),-18)+'-01':id===cliId?historyFrom+'-01':'2015-01-01'
     const url=fredCSV+'?id='+ids.join(',')+'&cosd='+ids.map(()=>start).join(',')
     if(!pending.has(url)) pending.set(url,read(fetchImpl,url,'text/csv').then(body=>
       body.trim().split(/\r?\n/).map(line=>line.split(',').map(v=>v.trim().replace(/^"|"$/g,'')))))
@@ -213,11 +217,12 @@ function publicDownload(fetchImpl) {
     return fredRows(id,lines.filter(row=>row[0]<=end).map(row=>({date:row[0],value:row[index]})),start,end)
   }
 }
-async function loadFred(fetchImpl,env,id,end,pulse=false) {
+async function loadFred(fetchImpl,env,id,end,pulse=false,historyFrom='2016-01') {
   const key=env.FRED_API_KEY?.trim()
   requireValid(key,'KEY_REQUIRED')
   requireValid(/^[a-z0-9]{32}$/.test(key),'AUTH')
-  const start=pulse||['DTWEXBGS','DCOILWTICO','DEXKOUS','DCPF3M','DTB3'].includes(id)?shift(monthOf(end),-18)+'-01':'2015-01-01'
+  const start=pulse&&id==='NFCI'?shift(monthOf(end),-16)+'-01':pulse||['DTWEXBGS','DCOILWTICO','DCPF3M','DTB3'].includes(id)?shift(monthOf(end),-18)+'-01'
+    :id===cliId?historyFrom+'-01':'2015-01-01'
   const url=fredPath+'?'+new URLSearchParams({series_id:id,api_key:key,file_type:'json',
     sort_order:'asc',observation_start:start,observation_end:end,limit:'10000'})
   let data
@@ -237,14 +242,14 @@ const ecos={
   CD91:['817Y002','010502000','CD 91일',/CD.*91일/i,-10,50],
   KOSPI_ECOS:['802Y001','0001000','코스피',/^(?:코스피(?:지수)?|KOSPI(?:지수)?|종합주가지수)(?:\(.*\))?$/i,1,100000]
 }
-async function loadEcos(fetchImpl,env,id,end) {
+async function loadEcos(fetchImpl,env,id,end,historyFrom='2016-01') {
   const key=env.ECOS_API_KEY?.trim()||env.BOK_API_KEY?.trim()
   requireValid(key,'KEY_REQUIRED')
   requireValid(/^[a-z0-9]+$/i.test(key)&&!/^sample$/i.test(key),'AUTH')
   // Each daily window covers at most 24 calendar months. Query backward so
   // early January never starts with an empty holiday-only range.
   const isIndex=id==='ECOS_SEMI'
-  const first=isIndex?'2016-01':'2016-01-01',parts=[]
+  const first=isIndex?historyFrom:historyFrom+'-01',parts=[]
   let retries=1
   for(let until=end;until>=first;) {
     const from=shift(monthOf(until),-23)+'-01'
@@ -297,7 +302,7 @@ export function parseCLI(body,cutoff) {
     requireValid(x.REF_AREA==='KOR'&&x.FREQ==='M'&&x.MEASURE==='LI'&&x.ADJUSTMENT==='AA'&&x.METHODOLOGY==='H')
     return {date:x.TIME_PERIOD,value:x.OBS_VALUE}
   })
-  return validate(rows,'2016-01',cutoff,50,150,true)
+  return validate(rows,'2001-01',cutoff,50,150,true)
 }
 export function parseCustoms(body,start,end) {
   const tag=(xml,key)=>xml.match(new RegExp('<'+key+'>([^<]*)</'+key+'>'))?.[1]?.trim()
@@ -371,6 +376,39 @@ function meta(id,label,source,frequency,url,endpoint,license,auth,lag) {
 }
 const kospiMeta=()=>meta('KOSPI','코스피 종가','한국주식데이터','D',aikURL,
   'https://aikstockdata.com/data/public/market_index_history.json','AIKSD 공개 이용조건 · 비영리','none','T+1')
+// Pre-2020 KOSPI in ECOS is for a separate internal validation run only.
+// No ECOS index levels, returns, signals or scores go into the public series.
+function historicalCoverage(context,prices,conflicts){
+  const {krColumns,semiIndex,validationPrices,cutoff}=context
+  const monthlyPrices=monthly(validationPrices,cutoff)
+  const inputs=[krColumns[0],transform(monthlyPrices,1),semiIndex,krColumns[3]].map(toMap)
+  const all=monthlyPrices.map(({date})=>({month:date,values:inputs.map(col=>col.get(date))}))
+  const history=fitPublicRegime('krProxy',all).filter(r=>r.month>='2005-01')
+  const overlap=toMap(monthlyPrices)
+  const shared=prices.filter(r=>overlap.has(r.date))
+  return {from:history[0]?.month??null,through:history.at(-1)?.month??null,
+    n:history.length,common:all.filter(r=>r.values.every(finite)).length,
+    overlap:shared.length+conflicts.length,matched:shared.filter(r=>Math.abs(overlap.get(r.date)-r.value)<.005).length}
+}
+
+function monthlyDirections(points){
+  const map=toMap(points)
+  return new Map(points.map(({date,value})=>{
+    const prev=map.get(shift(date,-1))
+    return [date,finite(prev)?Math.sign(value-prev):null]
+  }))
+}
+function directions(context) {
+  const {cutoff,semiIndex,yieldSeries,fxSeries}=context
+  const semi=monthlyDirections(semiIndex),ktb=monthlyDirections(monthly(yieldSeries,cutoff))
+  const fx=new Map(),completed=toMap(monthly(fxSeries,cutoff))
+  for(let i=20;i<fxSeries.length;i++){
+    const m=monthOf(fxSeries[i].date)
+    if(completed.has(m)&&monthOf(fxSeries[i+1]?.date??'')!==m)
+      fx.set(m,Math.sign(fxSeries[i].value-fxSeries[i-20].value))
+  }
+  return month=>({semiYoY:semi.get(month)??null,ktb3:ktb.get(month)??null,fx20:fx.get(month)??null})
+}
 const contexts=new WeakMap()
 function addKorea(context,kospi) {
   const {today,cutoff,at,previous,krColumns,risk,semiIndex,cliFallback}=context
@@ -389,6 +427,21 @@ function addKorea(context,kospi) {
   })
   const kr=build('kr',[krColumns[0],transform(prices,1),krColumns[2],krColumns[3]],prices,cutoff,at,previous?.kr)
   const krProxy=build('krProxy',[krColumns[0],transform(prices,1),semiIndex,krColumns[3]],prices,cutoff,at,previous?.krProxy)
+  // Wire IDs stay compatible with previously signed-off archives. V2 is
+  // calculated from exactly these four inputs. Only derivative signs leave
+  // this scope, with no cross-vintage backfill after a failed data load.
+  krProxy.publicModel=KR_MODEL_ID
+  if(!krProxy.retained){
+    const signal=directions(context)
+    krProxy.series=krProxy.series.map(r=>({...r,signals:signal(r.month)}))
+  }
+  const counts=historicalCoverage(context,prices,conflicts)
+  const past=previous?.krProxy?.validationHistory
+  // Historic validation needs no more than one successful backfill per
+  // release month. Always recheck the public overlap with this run's data.
+  krProxy.validationHistory=context.reuseHistory
+    ?{...past,overlap:counts.overlap,matched:counts.matched}
+    :counts.n?{...counts,checkedMonth:cutoff}:past??counts
   if(cliFallback) for(const model of [kr,krProxy]) model.inputs[0].url=fredURL('KORLOLITOAASTSAM')
   const date=quotes.at(-1)?.date
   const status=!date?'EMPTY':Date.parse(today)-Date.parse(date)>7*DAY?'STALE':'OK'
@@ -413,9 +466,12 @@ export function archiveMacro(macro) {
     risk:(macro.risk??[]).filter(p=>p.source!=='FRED')}
 }
 
-export async function collectMacro({env=process.env,now=new Date(),fetchImpl=globalThis.fetch,previous=null,kospi=[]}={}) {
+export async function collectMacro({env=process.env,now=new Date(),fetchImpl=globalThis.fetch,previous=null,kospi=[],historyFrom='2016-01'}={}) {
+  requireValid(historyFrom==='2001-01'||historyFrom==='2016-01')
   const at=now.toISOString(),today=localDay(now,'Asia/Seoul'),usDay=localDay(now,'America/New_York')
   const cutoff=shift(monthOf(today),-1),usCutoff=shift(monthOf(usDay),-1)
+  const historical=previous?.krProxy?.validationHistory
+  const reuseHistory=historical?.checkedMonth===cutoff&&historical?.n>=120
   const jobs=[],providers=[],data={}
   function job(info,run) {
     jobs.push(async()=>{
@@ -437,7 +493,7 @@ export async function collectMacro({env=process.env,now=new Date(),fetchImpl=glo
     })
   }
   const key=!!env.FRED_API_KEY?.trim()
-  const get=key?(id,end)=>loadFred(fetchImpl,env,id,end):publicDownload(fetchImpl)
+  const get=key?(id,end)=>loadFred(fetchImpl,env,id,end,false,historyFrom):publicDownload(fetchImpl,historyFrom)
   for(const [id,[name,freq='D']] of Object.entries(fred)) {
     const license=id==='NFCI'?'Federal Reserve Bank of Chicago via FRED · 출처 필수':'Public Domain · 출처 표시'
     job(meta(id,name,'FRED',freq,fredURL(id),key?fredPath:fredCSV,license,key?'API key':'none','시리즈별 공표일'),
@@ -446,9 +502,17 @@ export async function collectMacro({env=process.env,now=new Date(),fetchImpl=glo
   for(const [id,[table,code,name]] of Object.entries(ecos)) {
     const isIndex=id==='ECOS_SEMI'
     job({...meta(id,name+' · '+table+'/'+code,'ECOS',isIndex?'M':'D',ecosURL,ecosPath,'작성기관별 권리 적용','API key',isIndex?'월별 공표':'일별 공표'),
-      permission:id==='KOSPI_ECOS'?'validation-only':'derived-only'},()=>loadEcos(fetchImpl,env,id,isIndex?cutoff:today))
+      permission:id==='KOSPI_ECOS'?'validation-only':'derived-only'},async()=>{
+        if(isIndex)return loadEcos(fetchImpl,env,id,cutoff,historyFrom)
+        const recent=await loadEcos(fetchImpl,env,id,today)
+        if(historyFrom==='2016-01'||reuseHistory)return recent
+        // Keep the production window independent of optional prehistory
+        // errors. Never stitch a partial earlier range onto the recent one.
+        try{return [...await loadEcos(fetchImpl,env,id,'2015-12-31',historyFrom),...recent]}
+        catch{return recent}
+      })
   }
-  const query=oecdPath+'?startPeriod=2016-01&endPeriod='+cutoff+'&dimensionAtObservation=AllDimensions&format=csvfile'
+  const query=oecdPath+'?startPeriod='+historyFrom+'&endPeriod='+cutoff+'&dimensionAtObservation=AllDimensions&format=csvfile'
   job(meta('KR_CLI','OECD 한국 CLI','OECD','M',oecdPath,oecdPath,'OECD Terms §3 · 출처 표시','none','월간 공표 · 개정 가능'),
     async()=>parseCLI(await read(fetchImpl,query,'text/csv'),cutoff))
   job(meta('KCS_SEMI','반도체 수출 · 성질별','관세청','M',kcsURL,kcsPath,'공공데이터포털 · 제한 없음','data.go.kr','익월 1일 잠정 공표, 정정 반영'),
@@ -461,7 +525,7 @@ export async function collectMacro({env=process.env,now=new Date(),fetchImpl=glo
     job(meta(cliId,'한국 CLI · OECD via FRED','FRED','M',fredURL(cliId),key?fredPath:fredCSV,
       'OECD via FRED · 출처 필수',key?'API key':'none','월별 공표 · 개정 가능'),()=>get(cliId,usDay))
     await jobs.at(-1)()
-    data.KR_CLI=data[cliId].filter(p=>p.date<=cutoff&&p.date>='2016-01')
+    data.KR_CLI=data[cliId].filter(p=>p.date<=cutoff&&p.date>=historyFrom)
   }
   providers.sort((a,b)=>a.id.localeCompare(b.id))
   const krSpread=difference(data.KTB3,data.CD91)
@@ -476,8 +540,8 @@ export async function collectMacro({env=process.env,now=new Date(),fetchImpl=glo
     makeRisk('CURVE_KR','국고채 3년 − CD 91일','%p',ecosURL,krSpread,today,'한국은행 ECOS · 금융투자협회'),
     ...usRisk(data,usDay)
   ].filter(Boolean)
-  return addKorea({today,cutoff,at,previous,us,risk,providers,krColumns,cliFallback,validationPrices:data.KOSPI_ECOS,
-    semiIndex:transform(data.ECOS_SEMI,12)},await Promise.resolve(kospi).catch(()=>[]))
+  return addKorea({today,cutoff,at,previous,us,risk,providers,krColumns,cliFallback,reuseHistory,validationPrices:data.KOSPI_ECOS,
+    yieldSeries:data.KTB3,fxSeries:data.DEXKOUS.filter(p=>monthOf(p.date)<=usCutoff),semiIndex:transform(data.ECOS_SEMI,12)},await Promise.resolve(kospi).catch(()=>[]))
 }
 
 function usRisk(data,usDay) {
@@ -485,6 +549,7 @@ function usRisk(data,usDay) {
   return [
     ...['DGS2','DGS10','DFII10','DTWEXBGS','DEXKOUS','DCOILWTICO'].map(id=>makeRisk(id,fred[id][0],
       ({DTWEXBGS:'pt',DEXKOUS:'원',DCOILWTICO:'$/bbl'})[id]??'%',fredURL(id),data[id],usDay,'FRED')),
+    makeRisk('NFCI',fred.NFCI[0],'σ',fredURL('NFCI'),data.NFCI??[],usDay,'FRED'),
     makeRisk('CURVE_US','미 국채 10년 − 2년','%p',fredURL('DGS10'),curve,usDay,'FRED'),
     makeRisk('BEI5','미국 5년 BEI','%p',fredURL('DGS5'),bei,usDay,'FRED'),
     makeRisk('CP_SPREAD','AA 금융 CP − 미 단기채 3개월','%p',fredURL('DCPF3M'),difference(data.DCPF3M,data.DTB3),usDay,'FRED')
@@ -495,6 +560,7 @@ export async function collectPulse({env=process.env,now=new Date(),fetchImpl=glo
   const day=localDay(now,'America/New_York')
   const get=env.FRED_API_KEY?.trim()?id=>loadFred(fetchImpl,env,id,day,true):publicDownload(fetchImpl)
   const ids=Object.keys(fred).filter(id=>(fred[id][1]??'D')==='D')
+  ids.push('NFCI')
   const entries=await Promise.all(ids.map(async id=>[id,await get(id,day,true).catch(()=>[])]))
   return usRisk(Object.fromEntries(entries),day)
 }

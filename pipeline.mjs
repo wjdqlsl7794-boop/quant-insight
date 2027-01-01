@@ -1,3 +1,4 @@
+import {koreaModel} from './public/kr-model.js'
 import {openFeed} from './open-feed.mjs'
 import {windowOf,kst,validateMarket,validateArchive,validModel,remoteArchive} from './archive.mjs'
 import {collectMarket,makeBrief} from './market-intelligence.mjs'
@@ -20,7 +21,9 @@ export function stitchMarket(old,next){
   const history=mergeRows(old.history,next.history,300)
   const styles=new Map(old.styles.map(s=>[s.id,s]))
   for(const s of next.styles)styles.set(s.id,{...s,series:mergeRows(styles.get(s.id)?.series||[],s.series,320)})
-  return {...next,history,metrics:history.at(-1),styles:[...styles.values()]}
+  const months=new Set(next.indexMonths?.map(r=>r.month))
+  const retain=old.indexMonths?.some(r=>!months.has(r.month))
+  return {...next,...(retain?{indexMonths:old.indexMonths}:{}),history,metrics:history.at(-1),styles:[...styles.values()]}
 }
 export function reconcile(last,macro,now){
   let changes=[]
@@ -66,10 +69,11 @@ export function pipeline({env={},clock=()=>new Date(),fetchImpl=fetch,feed=openF
     return latest
   }
   async function run(now,run){
+    const started=Date.now()
     const previous=await read()
     const [candidate,live]=await Promise.all([
       safe(async()=>marketReader({now,slot:run.slot,previous:previous?.market,fetchImpl,snapshot:(await safe(()=>feed.get()))?.snapshot})),
-      safe(()=>macroReader({env,now,fetchImpl,previous:previous?.macro}))
+      safe(()=>macroReader({env,now,fetchImpl,previous:previous?.macro,historyFrom:'2001-01'}))
     ])
     const checkedAt=now.toISOString(), day=kst(now).slice(0,10)
     const good=validateMarket(candidate,day)&&(!previous||candidate.asOf>=previous.market.asOf)
@@ -83,9 +87,20 @@ export function pipeline({env={},clock=()=>new Date(),fetchImpl=fetch,feed=openF
       market.brief=makeBrief({market,macro:stored,previous:previous?.market,now,slot:run.slot})
       if(run.day!==day||market.asOf!==run.day&&run.slot==='closing')market.brief.provisional=true
     }
+    const korean=koreaModel(macro)
     const validation={market:!good?'FALLBACK':market.stale?'STALE':'OK',revisions:revisions.length,
-      kr:macro.kr?.series.length?(macro.kr.stale?'STALE':'OK'):'WAITING',us:macro.us?.series.length?(macro.us.stale?'STALE':'OK'):'WAITING',n:market?.metrics.n||0,asOf:market?.asOf||null}
-    const logs=[...(previous?.logs||[]).filter(item=>item.id!==run.id),{id:run.id,checkedAt,...validation}].slice(-16)
+      kr:korean?.series.length?(korean.stale?'STALE':'OK'):'WAITING',us:macro.us?.series.length?(macro.us.stale?'STALE':'OK'):'WAITING',n:market?.metrics.n||0,asOf:market?.asOf||null}
+    const old=previous?.logs?.find(item=>item.id===run.id)
+    const priorDates=new Set(previous?.market?.history.map(r=>r.date))
+    const providers=macro.providers||[]
+    const logs=[...(previous?.logs||[]).filter(item=>item.id!==run.id),{
+      id:run.id,checkedAt,...validation,durationMs:Math.max(0,Date.now()-started),attempt:(old?.attempt??0)+1,
+      sourceOk:providers.filter(p=>p.status==='OK').length,sourceTotal:providers.length,
+      added:(market?.history||[]).filter(r=>!priorDates.has(r.date)).length,krId:'KR_PUBLIC_REGIME_V2',
+      krMonth:korean?.series.at(-1)?.month??null,usMonth:macro.us?.series.at(-1)?.month??null,
+      errors:providers.filter(p=>p.status!=='OK'&&p.status!=='KEY_REQUIRED')
+        .map(p=>[p.id,p.status]).slice(0,12)
+    }].slice(-80)
     const base={schema:1,run,checkedAt,market,validation,logs,revisions,
       attribution:'한국주식데이터(aikstockdata.com) · 원천 금융위원회 공공데이터포털 · 비영리 이용 · https://aikstockdata.com/terms'}
     log('research_run',run.id,JSON.stringify(validation))
@@ -101,8 +116,9 @@ export function pipeline({env={},clock=()=>new Date(),fetchImpl=fetch,feed=openF
     const now=clock(),run=windowOf(now)
     await read()
     if(running&&lastWindow!==run.id)await running
-    const complete=latest?.run.id===run.id&&latest.validation?.market!=='FALLBACK'&&latest.market.status==='ok'&&
-      latest.validation?.us==='OK'&&latest.macro.us?.series?.length>0
+    const complete=latest?.run.id===run.id&&latest.market.version==='KR_PUBLIC_MARKET_V2'&&
+      latest.validation?.market!=='FALLBACK'&&latest.market.status==='ok'&&
+      latest.validation?.kr==='OK'&&latest.validation?.us==='OK'&&latest.macro.us?.series?.length>0
     const scheduled=lastWindow!==run.id
     const retry=!complete&&+now-attempt>=(!latest||latest.validation?.market==='FALLBACK'?65000:15*60000)
     if(!running&&!(archive&&complete)&&(scheduled||retry)){

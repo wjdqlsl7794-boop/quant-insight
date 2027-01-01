@@ -1,5 +1,5 @@
 import {pipeline} from './pipeline.mjs'
-import {forLedger,validateArchive} from './archive.mjs'
+import {forLedger,validateArchive,publicationStatus} from './archive.mjs'
 import {collectPulse} from './public-macro.mjs'
 import {styleFeed,styleHistory} from './style-feed.mjs'
 import {createServer} from 'node:http'
@@ -11,7 +11,8 @@ import {insightsStore} from './insights.mjs'
 import {openFeed} from './open-feed.mjs'
 
 const publicFiles = new Map([
-  ...['intelligence','macro-desk','initial-edition','style-math','style-lab'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
+  ['/lab.html',['lab.html','text/html']],['/terminal.css',['terminal.css','text/css']],
+  ...['terminal','overview','lab','lab-math','kr-model','index-strategies','terminal-chart','intelligence','macro-desk','initial-edition','style-math','style-lab'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ...['intelligence','macro-desk','style-lab'].map(id=>['/'+id+'.css',[id+'.css','text/css']]),
   ['/', ['index.html','text/html']], ['/admin', ['index.html','text/html']], ['/app.js', ['app.js','text/javascript']],
   ['/ui.css', ['ui.css','text/css']], ['/logo.svg', ['logo.svg','image/svg+xml']], ['/cover.svg', ['cover.svg','image/svg+xml']],
@@ -77,6 +78,7 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
       }
       if (path==='/api/research'||path==='/api/edition'){
         if(method!=='GET')return json(405,{error:'METHOD'})
+        if(path==='/api/edition'&&searchParams.get('runs')==='1')return json(200,await publicationStatus())
         const archive=path==='/api/edition'||searchParams.get('edition')==='1'
         const result=path==='/api/edition'?await research.read():await research.get({archive})
         if(!result)return json(503,{error:'COLD'})

@@ -1,13 +1,15 @@
 // Only public models enter this dashboard. Existing user-owned monthly
 // factor data, if present, are joined locally and never sent to a server.
 import {node,group,head,grid,cell,link,nameCell,factor} from './research.js'
-import {phases,styleRows,conditionalStyle} from './style-math.js'
+import {phases,styleRows,monthlyStyles,conditionalSharpe} from './style-math.js'
 import {readWeights,byRegime} from './quant-stats.js'
 import {FACTORS} from './factor-stats.js'
+import {koreaModel,KR_MODEL_ID,episodes,compareRegimes,conditionalReturns} from './kr-model.js'
+import {validateIndexMonths} from './index-strategies.js'
 
-const definitions={kr:['KR_PUBLIC_REGIME_V1','한국','한국 월간 국면'],us:['US_PUBLIC_KALMAN_V1','미국','미국 칼만 국면'],krProxy:['KR_ECOS_VALUE_INDEX_V1','한국 대체','한국 수출금액지수 모형']}
+const definitions={kr:[KR_MODEL_ID,'한국','한국 월간 국면'],us:['US_PUBLIC_KALMAN_V1','미국','미국 칼만 국면']}
 const finite=Number.isFinite
-const numeric=(x,n=3)=>finite(x)?(x>0?'+':'')+x.toFixed(n):'N/A'
+const numeric=(x,n=3)=>finite(x)?(x>0?'+':'')+x.toFixed(n):'판정 전'
 const stamp=x=>x&&finite(Date.parse(x))?new Date(Date.parse(x)+32400000).toISOString().slice(0,16).replace('T',' ')+' KST':'확인 불가'
 const month=m=>Number(m.slice(0,4))*12+Number(m.slice(5,7))
 const color=p=>({Recovery:'var(--phase-recovery)',Expansion:'var(--phase-expansion)',Slowdown:'var(--phase-slowdown)',Contraction:'var(--phase-contraction)'})[p]??'var(--quiet)'
@@ -74,10 +76,43 @@ function quadrant(box,history,selected,select){
   box.append(inside,note('큰 점은 '+last.month+' · '+phase(last.regime)+'  /  '+numeric(last.level)+' · 전월차 '+numeric(last.delta)))
 }
 
+function chartFile(svg,title,legend,month){
+  const clone=svg.cloneNode(true)
+  const canvas=document.createElementNS(svg.namespaceURI,'svg')
+  canvas.setAttribute('xmlns',svg.namespaceURI)
+  canvas.setAttribute('viewBox','0 0 680 318')
+  canvas.setAttribute('width','1360')
+  canvas.setAttribute('height','636')
+  canvas.setAttribute('font-family','sans-serif')
+  canvas.setAttribute('font-size','12')
+  canvas.setAttribute('fill','var(--muted)')
+  const bg=document.createElementNS(svg.namespaceURI,'rect')
+  bg.setAttribute('width','100%');bg.setAttribute('height','100%');bg.setAttribute('fill','var(--card)')
+  const label=(y,text)=>{
+    const el=document.createElementNS(svg.namespaceURI,'text')
+    el.setAttribute('x','18');el.setAttribute('y',y)
+    el.textContent=text
+    return el
+  }
+  clone.setAttribute('y','35')
+  clone.setAttribute('width','680')
+  clone.setAttribute('height','256')
+  clone.querySelectorAll('[data-cursor]').forEach(el=>el.remove())
+  canvas.append(bg,label(23,title),clone,label(304,legend))
+  const colors=getComputedStyle(svg)
+  const xml=canvas.outerHTML.replace(/var\((--[a-z-]+)\)/g,(_,k)=>colors.getPropertyValue(k).trim())
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([xml],{type:'image/svg+xml'}))
+  a.download='QuantPort-Regime-'+month+'.svg'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+
 function timeline(box,rows,isUS,onInspect){
   const hasPrice=!isUS&&rows.filter(r=>finite(r.benchmark)).length>=2
-  const {svg,paint,line,print}=canvas(680,256,'월별 국면 지수와 국면별 배경 음영')
-  const l=44,r=hasPrice?611:654,t=18,b=214
+  const width=matchMedia('(max-width:600px)').matches?390:680
+  const {svg,paint,line,print}=canvas(width,256,'월별 국면 지수와 국면별 배경 음영')
+  const l=44,r=width-(hasPrice?55:20),t=18,b=214
   const start=month(rows[0].month),end=month(rows.at(-1).month)
   const dx=(r-l)/(end-start+1)
   const x=k=>l+dx*(month(k.month)-start+.5)
@@ -94,7 +129,7 @@ function timeline(box,rows,isUS,onInspect){
   if(hasPrice){
     for(const v of new Set([low,(low+high)/2,high]))print(r+7,yPrice(v)+4,Math.round(v).toLocaleString('ko-KR'),'start',{fill:'var(--gold)'})
   }
-  const labels=Math.min(rows.length,5)
+  const labels=Math.min(rows.length,width<500?3:5)
   let priorX=-100
   for(let i=0;i<labels;i++){
     const d=rows[Math.round((rows.length-1)*i/(labels-1||1))]
@@ -110,13 +145,42 @@ function timeline(box,rows,isUS,onInspect){
       path+=(prev&&month(d.month)===month(prev.month)+1?' L':' M')+x(d).toFixed(2)+' '+scale(d[key]).toFixed(2)
       prev=d
     }
-    paint('path',{d:path,stroke,'stroke-width':width,fill:'none','stroke-linejoin':'round'})
+    return paint('path',{d:path,stroke,'stroke-width':width,fill:'none','stroke-linejoin':'round'})
   }
-  if(isUS)plot('raw',y,'var(--quiet)',1.4)
-  if(hasPrice)plot('benchmark',yPrice,'var(--gold)',1.8)
+  const extra=isUS?plot('raw',y,'var(--quiet)',1.4):hasPrice?plot('benchmark',yPrice,'var(--gold)',1.8):null
   plot('level',y,'var(--chart-ink)',2.85)
+  const actions=node('div','','mdActions')
+  const marker=tint=>{
+    const i=node('i')
+    i.style.backgroundColor=tint
+    return i
+  }
+  const key=node('span','','mdKey'),primary=isUS?'칼만 지수':'국면 지수'
+  key.append(marker('var(--chart-ink)'),primary)
+  actions.append(key)
+  const secondary=isUS?'원지수':'코스피 (우축, pt)'
+  if(extra){
+    const toggle=node('button')
+    toggle.append(marker(isUS?'var(--quiet)':'var(--gold)'),secondary)
+    toggle.setAttribute('aria-pressed','true')
+    toggle.onclick=()=>{
+      const show=toggle.getAttribute('aria-pressed')!=='true'
+      toggle.setAttribute('aria-pressed',String(show))
+      extra.setAttribute('opacity',show?1:0)
+      svg.querySelectorAll('text[fill="var(--gold)"]').forEach(el=>el.setAttribute('opacity',show?1:0))
+    }
+    actions.append(toggle)
+  }
+  const save=node('button','↓ SVG')
+  save.setAttribute('aria-label','국면 차트 이미지 저장')
+  save.onclick=()=>chartFile(svg,'QuantPort    /    '+(isUS?'미국':'한국')+'    '+rows[0].month+' ~ '+rows.at(-1).month+'    '+primary+(extra&&extra.getAttribute('opacity')!=='0'?' · '+secondary:''),
+    isUS?'FRED · 최신 개정치 기준 사후 분석':'OECD · FRED · ECOS · 금융투자협회 · 한국주식데이터(aikstockdata.com) · 비영리 · 최신 개정치 기준',
+    rows.at(-1).month)
+  actions.append(save)
+  box.append(actions)
   const cursor=line(l,t,l,b,'var(--ink)',{'stroke-dasharray':'3 4'})
   const dot=paint('circle',{r:4.9,stroke:'var(--card)','stroke-width':1.6,fill:'var(--chart-ink)'})
+  for(const el of [cursor,dot])el.dataset.cursor='true'
   const legend=node('div','','mdLegend')
   for(const key of phaseKeys){
     const label=node('span',phases[key])
@@ -133,12 +197,12 @@ function timeline(box,rows,isUS,onInspect){
     cursor.setAttribute('x1',x(d));cursor.setAttribute('x2',x(d))
     dot.setAttribute('cx',x(d));dot.setAttribute('cy',y(d.level))
     range.value=String(i)
-    current.textContent=d.month+'  '+phase(d.regime)+'  '+numeric(d.level)+(isUS?' · 원지수 '+numeric(d.raw):hasPrice?' · 코스피 '+(finite(d.benchmark)?d.benchmark.toFixed(2):'N/A'):'')
+    current.textContent=d.month+'  '+phase(d.regime)+'  '+numeric(d.level)+(isUS?' · 원지수 '+numeric(d.raw):hasPrice&&finite(d.benchmark)?' · 코스피 '+d.benchmark.toFixed(2):'')
     onInspect(d)
   }
   range.oninput=()=>select(Number(range.value))
   svg.onpointermove=svg.onpointerdown=e=>{
-    const rect=svg.getBoundingClientRect(),px=(e.clientX-rect.left)*680/rect.width
+    const rect=svg.getBoundingClientRect(),px=(e.clientX-rect.left)*width/rect.width
     const i=rows.findIndex(d=>Math.abs(x(d)-px)<=dx/2)
     if(i>=0&&Number(range.value)!==i)select(i)
   }
@@ -169,33 +233,40 @@ function coverage(model,series){
   const revised=model.revisions??[]
   box.open=!series.length
   box.append(node('summary','입력 지표와 관측 이력　'+model.coverage+' / '+model.total+'개 충족 · 정정 '+revised.length+'건'))
-  const rows=model.inputs.map(s=>{
+  const selected=series.at(-1)
+  const hasZ=selected?.z?.length===model.inputs.length&&selected.z.every(finite)
+  const rows=model.inputs.map((s,i)=>{
     let ref=s.label
     if(/^https:\/\/(?:fred\.stlouisfed\.org|ecos\.bok\.or\.kr|www\.data\.go\.kr|sdmx\.oecd\.org|aikstockdata\.com)\//.test(s.url)){
       ref=link(s.url,s.label+' ↗');ref.target='_blank';ref.rel='noreferrer'
     }
     const label=node('td')
-    label.append(ref,node('small',s.id))
-    return [label,s.from,s.date,s.count,finite(s.value)?s.value.toFixed(3)+' '+s.unit:'N/A',
-      s.changed===true?'변경':s.changed===false?'유지':'—',({OK:'수신',STALE:'지연',WAITING:'대기'})[s.status]??'확인 중']
+    label.append(ref,node('small',s.id==='ECOS_SEMI'?'403Y001 · 3091AA':s.id))
+    return [label,s.from&&s.date?s.from+' ~ '+s.date:'수신 대기',s.count+'개월',
+      ...(hasZ?[numeric(selected.z[i])]:[]),({OK:'수신',STALE:'지연',WAITING:'대기'})[s.status]??'확인 중']
   })
-  box.append(grid('국면 지표별 수신 현황',['지표 · 출처','시작월','최근월','개월 수','최근 값','직전 조회 대비','상태'],rows),
-    note('공통 관측 '+(model.commonMonths??0)+'개월 · '+(model.from??'—')+' ~ '+(model.through??'—')+' · 산출 '+stamp(model.computedAt)+' · 실제 발표일 '+stamp(model.releasedAt)+' · 최종 확인 '+stamp(model.lastCheckedAt)),
-    note('입력값은 지표별 최신 관측월이며 지수 산출월과 다를 수 있습니다. 저장본에서 원자료가 제외된 항목은 N/A로 표시합니다.'))
+  box.append(grid('국면 지표별 수신 현황',['지표 · 출처','관측 기간','표본',...(hasZ?[selected.month+' Z']:[]),'상태'],rows),
+    note('공통 표본 '+(model.commonMonths??0)+'개월'+(model.from?' · '+model.from+' ~ '+model.through:'')+
+      ' · 최종 확인 '+stamp(model.lastCheckedAt)+' · 발표 당시 정보가 복원되지 않은 최신 개정치 기준'))
+  const check=model.validationHistory
+  if(check?.n)box.append(note('장기 검산용 ECOS 코스피 기준 '+check.from+' ~ '+check.through+' · '+check.n+'개월 산출.'+
+    (check.overlap?' 공개 코스피와 월말 종가 '+check.matched+' / '+check.overlap+'개월 일치.':'')+
+    ' 장기 검산 결과는 공개 성과에 합산하지 않습니다.'))
   if(revised.length)box.append(grid('최근 국면 정정',['관측월','기존','변경','기존 지수','수정 지수','확인 시각'],
     revised.slice(-12).reverse().map(r=>[r.month,phase(r.from),phase(r.to),numeric(r.before),numeric(r.after),stamp(r.checkedAt)])))
   return box
 }
 
 function renderModel(box,key,model,controls){
-  const isUS=key==='us',proxy=key==='krProxy'
+  const isUS=key==='us'
   const rows=values(model.series),latest=rows.at(-1)
   const heading=node('div','','mdHeadline')
   const label=node('div')
   label.append(node('h2',definitions[key][2]),node('small',model.id))
   heading.append(label)
+  const {duration,nearest}=episodes(rows)
   const stats=[
-    ['공통 표본',(model.commonMonths??0)+'개월'],
+    ['국면 지속',duration?phase(latest.regime)+' '+duration+'개월':'판정 전'],
     ['산출 기간',latest?rows[0].month+' ~ '+latest.month:'산출 대기'],
     ['월간 지수',rows.length+'개월'],
     ['산출 시각',stamp(model.computedAt)]
@@ -206,7 +277,6 @@ function renderModel(box,key,model,controls){
     heading.append(d)
   }
   box.replaceChildren(heading)
-  if(proxy)box.append(node('p','참고 모형 · 한국은행의 반도체 수출금액지수를 사용합니다. 관세청 수출액 기반 한국 월간 국면과 구분하며 국면별 성과 집계에서 제외합니다.','mdWarning'))
   if(model.retained||model.stale&&latest)box.append(node('p','자료 갱신 지연 · '+(latest?.month??'이전')+' 기준의 마지막 산출값입니다.','mdWarning'))
   if(!rows.length){
     const waiting=model.inputs.filter(x=>x.status!=='OK').map(x=>x.label)
@@ -217,12 +287,10 @@ function renderModel(box,key,model,controls){
   wide.classList.add('mdWide')
   wide.append(left,right);decomp.append(zs,cs)
   function redraw(){
-    const n=controls.range
+    const n=controls.range<rows.length?controls.range:0
     const slice=n?rows.filter(r=>month(latest.month)-month(r.month)<n):rows
-    const toolbar=group([[12,'1년'],[36,'3년'],[60,'5년'],[0,'전체']],n,v=>{controls.range=v;redraw()},'국면 차트 기간')
+    const toolbar=group([[12,'1년'],[36,'3년'],[60,'5년'],[0,'전체']].filter(([v])=>v<rows.length),n,v=>{controls.range=v;redraw()},'국면 차트 기간')
     left.replaceChildren(head('월별 국면 지수',toolbar))
-    const benchmark=!isUS&&slice.filter(x=>finite(x.benchmark)).length>=2
-    left.append(node('div',isUS?'파랑  칼만 지수　·　회색  원지수':benchmark?'파랑  국면 지수　·　금색  코스피 (우축, pt)':'파랑  국면 지수　·　코스피 공통 구간 부족','mdKey'))
     const select=timeline(left,slice,isUS,d=>{
       bars(zs,'변수별 표준점수',model.inputs.map(x=>x.label),d.z??[],d.month+' · Z-score')
       bars(cs,'블록별 원지수 기여도',model.blockLabels??[],d.contributions??[],d.month+' · 합계 '+numeric(d.raw))
@@ -232,68 +300,118 @@ function renderModel(box,key,model,controls){
     quadrant(right,slice,slice.length-1,select)
   }
   redraw()
-  box.append(wide,decomp,coverage(model,rows))
+  box.append(wide)
+  if(nearest.length){
+    const analog=node('div','','mdAnalog')
+    const name=node('div')
+    name.append(node('b','과거 유사 국면'),small(phase(latest.regime)+' · 구간별 최인접 월'))
+    analog.append(name)
+    for(const r of nearest){
+      const point=node('div')
+      point.append(node('b',r.month),small('지수 '+numeric(r.level)+'　전월차 '+numeric(r.delta)))
+      analog.append(point)
+    }
+    box.append(analog)
+  }
+  box.append(decomp,coverage(model,rows))
   const modelNote=isUS?
     '실물 경기·수익률곡선·기대인플레이션·실질금리·금융여건 각 20%. 주식 블록과 미국 지수 비교는 공개 권한 확인 전까지 제외합니다. 순방향 칼만 필터로 계산하며 기존 Model B와 별개입니다.':
-    '선행지수·코스피 월간 수익률·'+(proxy?'반도체 수출금액지수':'반도체 수출액')+' 전년비·국고채 3년과 CD 91일의 금리차를 각 25%로 합산합니다.'
+    'OECD CLI·코스피 월간 가격수익률·ECOS 반도체 수출금액지수(2020=100) 전년비·국고채 3년과 CD 91일의 금리차를 각 25%로 합산합니다.'
   const sources=isUS?'Board of Governors of the Federal Reserve System, U.S. Bureau of Labor Statistics, Federal Reserve Bank of Chicago via FRED. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.':
-    'OECD · 한국은행 ECOS · 금융투자협회 · 한국주식데이터(aikstockdata.com) · '+(proxy?'수출금액지수':'관세청')
+    'OECD Composite Leading Indicators via OECD / FRED · 한국은행 ECOS · 금융투자협회 · 한국주식데이터(aikstockdata.com)'
   if(isUS&&[latest.gain,latest.R,latest.Q].every(finite)){
     const method=node('details','','panel mdCoverage')
     method.append(node('summary','칼만 필터 추정값과 표준화 기준'),note('각 변수는 직전 35개월과 해당 월을 포함한 모집단 표준편차로 표준화합니다. 관측 오차분산 R은 산출 시점까지의 연속된 원지수 차분의 분산, 원지수 분산의 10%, 0.000001 중 최댓값입니다. 상태 오차분산 Q는 R의 5%와 0.0000001 중 큰 값입니다. 결측 시 새 구간의 첫 원지수와 R로 초기화합니다.'),
       note(latest.month+' · R '+latest.R.toPrecision(5)+' · Q '+latest.Q.toPrecision(5)+' · 칼만 이득 '+latest.gain.toFixed(4)))
     box.append(method)
   }
-  box.append(node('p',modelNote+' 개정 자료 기준의 사후 경로입니다. 지표 충족률은 판정 확률을 의미하지 않습니다.','mdSource'),
+  box.append(node('p',modelNote+' 최초 관측, 지수 또는 전월차가 0인 달은 미판정입니다. 유사 국면은 같은 국면의 과거 연속 구간마다 지수와 전월차의 유클리드 거리가 가장 가까운 달입니다. 최신 개정치에 따른 사후 분석입니다.','mdSource'),
     node('p',sources,'mdSource'))
 }
 
 function heatmap(root,data){
-  const official=data.macro?.kr
-  const kr=official?.id===definitions.kr[0]?values(official.series).filter(x=>phases[x.regime]):[]
+  const official=koreaModel(data.macro)
+  const kr=values(official?.series).filter(x=>phases[x.regime])
+  if(!kr.length)return
   const box=panel()
   root.append(box)
-  if(!kr.length){
-    const status=note('한국 기본 모형의 월별 판정이 확보되면 관측월 다음 달의 성과를 비교합니다. ')
-    status.append(link('/styles.html','스타일 성과 ↗'),'　',link('/factors.html','팩터 성과 ↗'))
-    box.append(head('한국 국면별 스타일·팩터 성과'),status)
-    return
-  }
-  let stat='mean',w='vw',monthly=null,loading=true
+  let stat='mean',w='vw',monthly=null
+  const indices=data.market?.indexMonths
+  const last=official.series.at(-1).regime
+  const modes=[['mean','월평균'],['excess','초과'],['hit','적중률'],['sd','변동성'],['se','표준오차'],['n','표본 수']]
+  const styleList=()=>styleRows(data.market?.styles,w).map(s=>({...s,monthly:monthlyStyles(s.rows)})).filter(s=>s.monthly.length)
   function draw(){
-    box.replaceChildren(head('한국 국면별 다음 달 성과',
-      group([['vw','시가총액가중'],['ew','동일가중']],w,v=>{w=v;draw()},'국면별 가중 방식'),
-      group([['mean','월평균'],['hit','적중률']],stat,v=>{stat=v;draw()},'국면별 통계')))
-    const styles=styleRows(data.market?.styles,w)
-    const rows=[]
-    function line(label,source,stats){
-      if(!phaseKeys.some(p=>stats[p].n))return
-      rows.push([nameCell(label,source),...phaseKeys.map(p=>{
-        const r=stats[p],td=cell(r[stat],'%',stat==='mean'?10:1,stat==='mean'?0:.5)
-        td.append(node('small',r.n+'개월'+(r.n>0&&r.n<12?' *':'')))
+    const hasIndices=validateIndexMonths(indices)
+    const styles=styleList()
+    if(monthly&&!monthly[w]?.length&&monthly[w==='vw'?'ew':'vw']?.length&&!styles.length)w=w==='vw'?'ew':'vw'
+    const hasFactor=!!monthly?.[w]?.length
+    const nav=modes.filter(([k])=>k!=='excess'||hasIndices)
+    if(hasFactor)nav.push(['sharpe','샤프'])
+    if(!nav.some(([k])=>k===stat))stat='mean'
+    const toggle=group([['vw','시가총액가중'],['ew','동일가중']],w,v=>{w=v;draw()},'국면별 가중 방식')
+    const controls=group(nav,stat,v=>{stat=v;draw()},'국면별 통계')
+    box.replaceChildren(head('한국 국면별 다음 달 성과',controls))
+    const excess=stat==='excess',sharp=stat==='sharpe'
+    const metric=r=>stat==='se'?finite(r.sd)?r.sd/Math.sqrt(r.n):null:sharp?conditionalSharpe(r):r[excess?'mean':stat]
+    function render(title,items){
+      const peers=items.filter(x=>phaseKeys.some(p=>x.stats[p].n))
+      const cols=phaseKeys.filter(p=>peers.some(x=>x.stats[p].n))
+      if(!cols.length)return
+      const score=s=>metric(s.stats[last]??{})??-Infinity
+      const sorted=peers.sort((a,b)=>score(b)-score(a))
+      const rows=sorted.map(({label,detail,stats})=>[nameCell(label,detail),...cols.map(p=>{
+        const r=stats[p],v=metric(r)
+        if(!r.n)return node('td','무표본','fine')
+        if(!finite(v))return node('td',r.n===1?'단일 표본':'분산 0','fine')
+        const td=stat==='n'?node('td',r.n+'개월'):sharp?node('td',numeric(v,2))
+          :['sd','se'].includes(stat)?node('td',(v*100).toFixed(2)+'%')
+          :cell(v,excess?'%p':'%',stat==='hit'?1:10,stat==='hit'?0.5:0)
+        if(stat!=='n')td.append(node('small',r.n+'개월'+(r.n<12?' *':'')))
         return td
       })])
+      box.append(grid(title,[title,...cols.map(p=>phases[p]+(p===last?' · 현재':''))],rows,cols.includes(last)?cols.indexOf(last)+1:-1))
     }
-    for(const s of styles)line(s.label,'자체 가격수익률',conditionalStyle(s.rows,kr))
-    const count=rows.length
-    if(monthly?.[w]?.length){
+    if(hasIndices&&!sharp){
+      const defs={kospi:'코스피',kosdaq:'코스닥',momentum:'모멘텀',lowVol:'저변동성'}
+      const keys=Object.keys(defs).filter(k=>!(excess&&k==='kospi'))
+      const stats=conditionalReturns(kr,indices,keys,excess)
+      render('지수 전략',keys.map(k=>({label:defs[k],detail:k==='momentum'?'직전 6개월 강세 지수':k==='lowVol'?'직전 12개월 저변동 지수':'시장 지수',stats:stats[k]})))
+      box.append(note('코스피·코스닥 중 직전 성과나 변동성으로 선택한 지수의 가격수익률입니다. 각 전략은 공통 월로 비교합니다.'+(excess?' 초과수익률은 코스피 대비입니다.':'')))
+    }
+    if(styles.length||(!excess&&monthly?.vw?.length&&monthly?.ew?.length))box.append(toggle)
+    if(styles.length&&!sharp){
+      const base=new Map((hasIndices?indices:[]).map(r=>[r.month,r.kospi]))
+      const common=new Map()
+      for(const s of styles)for(const r of s.monthly){
+        const m=r.date.slice(0,7)
+        if(!common.has(m))common.set(m,{month:m,kospi:base.get(m)})
+        common.get(m)[s.id]=r.r
+      }
+      const stats=conditionalReturns(kr,[...common.values()],styles.map(s=>s.id),excess)
+      render('종목 스타일',styles.map(s=>({label:s.label,detail:'자체 가격수익률',stats:stats[s.id]})))
+    }
+    if(hasFactor&&!excess){
       try{
         const result=byRegime(monthly[w],kr,1)
-        for(const code of w==='vw'?FACTORS:FACTORS.slice(1))line(factor[code],'KoreaFactors · 기기 보존본',
-          Object.fromEntries(phaseKeys.map(k=>[k,result[k][code]])))
-      }catch{box.append(note('이 기기의 월별 자료를 검증하지 못했습니다.'))}
+        render('KoreaFactors',(w==='vw'?FACTORS:FACTORS.slice(1)).map(code=>({label:factor[code],detail:'기기 보존본',stats:Object.fromEntries(phaseKeys.map(k=>[k,result[k][code]]))})))
+      }catch{box.append(note('이 기기의 월별 팩터 자료를 검증하지 못했습니다.'))}
     }
-    if(rows.length)box.append(grid('국면별 다음 달 성과',['시계열',...Object.values(phases)],rows))
-    if(!count)box.append(note('스타일 · 완결된 월별 공통 표본이 부족합니다.'))
-    if(rows.length===count)box.append(note(loading?'이 기기의 팩터 보존본 확인 중':'팩터 · 이 브라우저에 저장된 월간 공통 표본이 없습니다.'))
-    box.append(note('한국 기본 모형의 관측월 t와 달력상 t+1월을 연결한 사후 분석입니다. 적중률은 양수 비율이며 * 표시는 12개월 미만입니다. 가격수익률과 롱숏 총수익률은 서로 합산하지 않습니다.'))
+    if(!styles.length&&!sharp)box.append(note('종목별 스타일은 완결된 월간 이력이 쌓인 뒤 추가합니다.'))
+    if(!hasIndices&&!styles.length&&!hasFactor)return box.replaceChildren(head('국면별 분석'),note('국면 판정과 겹치는 완결 월 자료를 확인하고 있습니다.'))
+    const detail={sharpe:'시장 초과 및 롱숏의 월평균을 월 표준편차로 나누고 √12를 곱합니다. 무위험금리를 중복 차감하지 않습니다.',sd:'월 수익률의 표본표준편차입니다.',hit:'월 수익률이 양수인 비율입니다.',se:'월 표준편차를 표본 수의 제곱근으로 나눈 값입니다. 자기상관은 조정하지 않습니다.'}[stat]
+    box.append(note((detail?detail+' ':'')+'국면 관측월 다음 달의 성과를 최신 개정치로 분석했습니다. *는 12개월 미만입니다. 실제 발표 시점의 매매 신호로 해석할 수 없습니다.'))
+    const comparison=compareRegimes(kr,data.macro?.kr?.series??[])
+    if(comparison){
+      const c=comparison
+      box.append(note('관세청 수출액 연구 모형 대조 · '+c.n+'개월 · 국면 일치율 '+(c.agreement*100).toFixed(1)+'%'+(finite(c.correlation)?' · 상관계수 '+c.correlation.toFixed(3):'')+' · 전환월 불일치 '+c.transitions+' / '+c.adjacent+'개'))
+    }
   }
   draw()
-  readWeights().then(rows=>{monthly=rows}).catch(()=>{}).finally(()=>{loading=false;if(root.contains(box))draw()})
+  readWeights().then(rows=>{monthly=rows}).catch(()=>{}).finally(()=>{if(root.contains(box))draw()})
 }
 export function macroDesk(root,data){
   if(!root)return
-  const models=data?.macro??{}
+  const models={kr:koreaModel(data?.macro),us:data?.macro?.us}
   const available=Object.keys(definitions).filter(k=>models[k]?.id===definitions[k][0]&&Array.isArray(models[k].inputs))
   if(!available.length){
     root.replaceChildren(note('월간 모델 자료 확인 중 · 확인된 관측값만 표시합니다.'))
@@ -304,11 +422,11 @@ export function macroDesk(root,data){
   const nav=node('div','','mdNav'),display=node('div')
   root.replaceChildren(nav,display)
   const draw=()=>{
-    const active=available.includes(controls.selected)?controls.selected:available.find(k=>k!=='krProxy'&&models[k].series?.length)??available[0]
+    const active=available.includes(controls.selected)?controls.selected:available[0]
     nav.replaceChildren(...available.map(k=>{
       const b=node('button')
       b.type='button';b.setAttribute('aria-pressed',String(k===active))
-      b.append(node('b',definitions[k][1]),node('small',k==='us'?'순방향 칼만':k==='kr'?'관세청 수출액':'수출금액지수'))
+      b.append(node('b',definitions[k][1]),node('small',k==='us'?'순방향 칼만':'ECOS · 수출금액지수'))
       b.onclick=()=>{controls.selected=k;draw()}
       return b
     }))

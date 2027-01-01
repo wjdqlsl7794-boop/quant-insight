@@ -1,14 +1,15 @@
+import {koreaModel} from './kr-model.js'
 import {initial} from './initial-edition.js'
 import {rememberPublic,phases,stylePerformance,spreadPerformance,sizeSpread} from './style-math.js'
 const $=s=>document.querySelector(s)
 const finite=Number.isFinite
 const esc=v=>String(v??'').replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';')
-const number=(v,d=2,sign=false)=>finite(v)?(sign&&v>0?'+':'')+v.toLocaleString('ko-KR',{minimumFractionDigits:d,maximumFractionDigits:d}):'N/A'
-const pct=(v,d=2,label='%',sign=false)=>finite(v)?number(v*100,d,sign)+label:'N/A'
+const number=(v,d=2,sign=false)=>finite(v)?(sign&&v>0?'+':'')+v.toLocaleString('ko-KR',{minimumFractionDigits:d,maximumFractionDigits:d}):'산출 대기'
+const pct=(v,d=2,label='%',sign=false)=>finite(v)?number(v*100,d,sign)+label:'산출 대기'
 const pp=v=>pct(v,2,'%p',true)
 const rate=v=>pct(v,2,'%',true)
 const paint=v=>!finite(v)||!v?'':v>0?'qpUp':'qpDown'
-const time=v=>Number.isFinite(Date.parse(v))?new Date(Date.parse(v)+32400000).toISOString().slice(0,16).replace('T',' ')+' KST':'N/A'
+const time=v=>Number.isFinite(Date.parse(v))?new Date(Date.parse(v)+32400000).toISOString().slice(0,16).replace('T',' ')+' KST':'산출 대기'
 const anchor=(s,url)=>/^https:\/\//.test(url)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(s)+' ↗</a>':esc(s)
 const title=(s,detail='')=>'<div class="qpTitle"><h2>'+esc(s)+'</h2><span>'+detail+'</span></div>'
 const card=(content,cl='')=>'<section class="qpCard '+cl+'">'+content+'</section>'
@@ -16,7 +17,7 @@ const buttons=(key,opts,value)=>'<div class="qpChoice">'+opts.map(([k,v])=>'<but
 const unit=(label,note,cl='')=>'<div><span>'+esc(label)+'</span><b class="'+cl+'">'+esc(note)+'</b></div>'
 const block=(cells)=>'<div class="qpFacts">'+cells.join('')+'</div>'
 const grid=(names,rows)=>'<div class="qpFlow" tabindex="0"><table class="qpTable"><thead><tr>'+names.map(n=>'<th>'+esc(n)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
-const controls={breadth:'breadth',concentration:'top10',period:'30',weight:'vw',term:'1W'}
+const controls={breadth:'breadth',concentration:'top10',period:'300',weight:'vw',term:'1W'}
 let data=initial,busy=false,done=false,failed=false,chartId=0,drawModels
 function state(){
   return (busy?'새 자료 확인 중':failed?'조회 지연 · 저장본':data.warning?'저장본':'조회 완료')+' · '+time(data.checkedAt)
@@ -53,70 +54,172 @@ function pathChart(rows,key,format,color){
   })
   return out+'</svg>'
 }
+const status={OK:'정상',WAITING:'대기',KEY_REQUIRED:'키 필요',UPSTREAM:'응답 지연',STALE:'시차 확인',EMPTY:'자료 없음',INVALID:'검증 보류',AUTH:'승인 확인',LIMIT:'호출 제한',FALLBACK:'저장본'}
+const muted=s=>'<span class="qpNote">'+esc(s)+'</span>'
+const signed=(v,label='%',d=2)=>'<span class="'+paint(v)+'">'+number(v,d,true)+esc(label)+'</span>'
 function model(m,name,kind){
   const p=m?.series?.at(-1)
   const value=phases[p?.regime]||'판정 보류'
-  const explain=!p?m?.inputs.filter(s=>s.status!=='OK').map(s=>s.label).join(' · '):null
-  return '<a class="qpModel" href="/regime.html"><small>'+name+'<i>'+esc(p?.month||'공통월 대기')+'</i></small><div><b class="qpPhase '+esc(p?.regime)+'">'+value+'</b><strong>'+number(p?.level,3)+'</strong></div><span>'+esc(p?'전월차 '+number(p.delta,3,true)+(m.stale?' · 이전 관측':''):explain?explain+' 대기':'연속 36개월 확인 중')+'</span><div class="qpMeter"><em style="width:'+Math.min(100,100*(m?.coverage||0)/(m?.total||1))+'%"></em></div><span>입력 '+(m?.coverage??'–')+' / '+(m?.total??kind)+' · '+(p?'월간':'미확정')+'</span></a>'
+  const explain=!p?m?.inputs?.filter(s=>s.status!=='OK').map(s=>s.label).join(' · '):null
+  const points=p&&finite(p.level)?'<strong>'+number(p.level,3)+'</strong>':''
+  const message=p?(finite(p.delta)?'전월차 '+number(p.delta,3,true):'이전 월 확인 중')+(m.stale?' · 이전 관측':''):explain?explain+' 대기':'연속 36개월 확인 중'
+  return '<a class="qpModel" href="/regime.html"><small>'+name+'<i>'+esc(p?.month||'공통월 대기')+'</i></small><div><b class="qpPhase '+esc(p?.regime)+'">'+value+'</b>'+points+'</div><span>'+esc(message)+'</span><div class="qpMeter"><em style="width:'+Math.min(100,100*(m?.coverage||0)/(m?.total||1))+'%"></em></div><span>입력 '+(m?.coverage??0)+' / '+(m?.total??kind)+' · '+(p?'월간':'미확정')+'</span></a>'
 }
 function regimes(m,full=false){
-  return '<div class="qpModels '+(full?'qpFull':'')+'">'+model(m?.kr,'한국 국면',4)+model(m?.us,'미국 칼만',6)+
-    (full&&m?.krProxy?model(m.krProxy,'한국 참고 · 수출금액지수',4):'')+'</div>'
+  return '<div class="qpModels '+(full?'qpFull':'')+'">'+model(koreaModel(m),'한국 국면',4)+model(m?.us,'미국 칼만',6)+'</div>'
 }
 function riskView(rows=[]){
-  const top=title('일간 금융시장 지표','월중 참고 · 월간 국면과 분리')
-  const change=(r,k)=>finite(r[k])?'<span class="'+paint(r[k])+'">'+number(r[k],2,true)+esc(r.changeUnit)+'</span>':'N/A'
-  return card(top+(rows.length?grid(['지표','관측일','현재 수준','직전 대비','1개월 변화','252일 Z'],rows.map(r=>[
-    anchor(r.label,r.url),esc(r.date)+(r.stale?' · 지연':''),number(r.value)+esc(r.unit),change(r,'change'),change(r,'monthChange'),number(r.z,2,true)])):
-    '<p class="qpHint">'+(busy?'공식 일별 지표의 관측일을 확인하고 있습니다.':'실시간 조회 대기 · 저장본에 외부 원시 시세를 포함하지 않습니다.')+'</p>')+
-    '<p class="qpNote">금리 변화는 %p 기준입니다. 미국 시장 지수와 VIX는 재배포 권한 확인 전까지 제외합니다.</p>')
+  const top=title('금리 · 환율 · 원자재','월간 국면과 별도로 보는 최근 관측값')
+  const dates=[['change','직전'],['weekChange','1주'],['monthChange','1개월']]
+  const available=rows.filter(r=>r.date&&finite(r.value))
+  const change=(r,k)=>r.frequency==='W'&&k==='change'?muted('주간 발표'):finite(r[k])?signed(r[k],r.changeUnit):muted('비교일 없음')
+  const active=dates.filter(([k])=>available.some(r=>finite(r[k])))
+  const withZ=available.some(r=>finite(r.z))
+  const names=['지표','관측일','현재 수준',...active.map(d=>d[1]),...(withZ?['Z 점수']:[])]
+  return card(top+(available.length?grid(names,available.map(r=>[
+    anchor(r.label+(r.frequency==='W'?' · 주간':''),r.url),esc(r.date)+(r.stale?' · 지연':''),number(r.value)+esc(r.unit),...active.map(([k])=>change(r,k)),
+    ...(withZ?[finite(r.z)?number(r.z,2,true):muted('표본 부족')]:[])])):
+    '<p class="qpHint">'+(busy?'지표별 최신 관측일을 확인하고 있습니다.':'금리와 환율은 원천 조회 후 표시합니다. 저장본에는 FRED 원자료가 없습니다.')+'</p>')+
+    '<p class="qpNote">금리 변화는 %p, 그 외 지표는 각 원자료 단위입니다. 1주는 일별 5개 관측 전 또는 주별 직전, 1개월은 전월 같은 날짜 이전의 최근값을 포함해 비교합니다. Z 점수는 일별 252거래일, 주별 52주 기준입니다.</p>')
 }
-const credit=()=>'<div class="qpFoot">자료 '+anchor('한국주식데이터(aikstockdata.com)','https://aikstockdata.com/terms')+' · 원천 금융위원회 공공데이터포털 · 비영리 이용 / '+anchor('한국은행 ECOS','https://ecos.bok.or.kr/')+' · 금융투자협회 / '+anchor('OECD, Composite Leading Indicators','https://data-explorer.oecd.org/')+' · 조회 '+time(data.checkedAt)+'<br>Board of Governors of the Federal Reserve System (US), U.S. Bureau of Labor Statistics, Federal Reserve Bank of Chicago (NFCI) and U.S. EIA via FRED®, Federal Reserve Bank of St. Louis. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis. '+anchor('이 서비스를 이용하면 FRED® API 이용약관에 동의합니다.','https://fred.stlouisfed.org/docs/api/terms_of_use.html')+'</div>'
+function breadthTable(rows){
+  const last=rows.at(-1)
+  const labels={breadth:'상승 비율',decline:'하락 비율',ad:'등락주선',median:'등락률 중앙값',dispersion:'등락률 표준편차',turnoverTop10:'거래대금 상위 10',semiShare:'삼성전자 · SK하이닉스 시총',top2:'시총 상위 2',top5:'시총 상위 5',top10:'시총 상위 10',ma20:'20일선 상회',ma60:'60일선 상회',ma200:'200일선 상회',high52:'52주 신고가 비율',low52:'52주 신저가 비율'}
+  const records=[],short=[]
+  const own=rows.filter(x=>x.adSince===last.adSince).slice(-253)
+  for(const [id,label] of Object.entries(labels)){
+    if(!finite(last[id]))continue
+    const a=last[id],b=own.at(-2)?.[id],sample=own.slice(0,-1).map(x=>x[id]).filter(finite)
+    const num=id==='ad',level=num?number(a,0):pct(a)
+    if(!finite(b)||sample.length<5){short.push(label+' '+level+' ('+number(sample.length+1,0)+'일)');continue}
+    const percentile=(sample.filter(x=>x<a).length+.5*sample.filter(x=>x===a).length)/sample.length
+    const rank='<span style="display:inline-block;min-width:74px;padding:2px 6px;background:linear-gradient(to right,color-mix(in srgb,var(--accent) 16%,transparent) '+pct(percentile)+',transparent '+pct(percentile)+')">'+pct(percentile,1)+'</span>'
+    const v=a-b
+    records.push([esc(label),level,num?number(v,0,true):pp(v),rank,number(sample.length,0)+'일'])
+  }
+  const pending=[20,60,200].filter(n=>!finite(last['ma'+n]))
+  return card(title('확산도와 집중도',esc(last.date)+' 종가')+
+    (records.length?grid(['지표','현재','전일 변화','과거 백분위','비교 기간'],records):'')+
+    (short.length?'<p class="qpNote">백분위 산출 전 · '+esc(short.join('　'))+'</p>':'')+
+    '<p class="qpNote">당일을 제외한 최근 최대 252거래일 중 관측값이 5개 이상인 지표만 비교합니다. 동률은 절반을 반영합니다. '+(pending.length?'이동평균선 '+pending.join('·')+'일은 종목별 연속 시세 확보 후 표시합니다.':'')+'</p>')
+}
+function focusView(m){
+  const parts=[]
+  if(m.leaders?.length)parts.push(card(title('시장 수익률 기여도','전일 시총 비중 × 등락률')+
+    grid(['종목','방향','기여도'],m.leaders.map(r=>[esc(r.name),r.impact>0?'상승 기여':'하락 기여',signed(r.impact*100,'%p',3)]))))
+  if(m.surges?.length)parts.push(card(title('거래대금 급증','직전 20거래일 평균 대비')+
+    grid(['종목','거래대금 배율'],m.surges.map(r=>[esc(r.name),number(r.multiple,1)+'배']))+
+    '<p class="qpNote">당일 100억 원 이상, 직전 20일 거래대금이 각각 양수인 종목 중 평균의 2배 이상인 상위 6개입니다.</p>'))
+  const notices=m.disclosures?.length?card(title('주요 공시',esc(m.disclosureThrough)+' 접수분까지')+
+    '<div class="qpEvents">'+m.disclosures.map(r=>'<div><b>'+esc(r.name)+'</b>'+anchor(r.label,r.url)+'</div>').join('')+'</div><p class="qpNote">DART 원문으로 연결합니다. 시세 기준일과 다를 수 있습니다.</p>'):''
+  return (parts.length===2?'<div class="qpPair">'+parts.join('')+'</div>':parts.join(''))+notices
+}
+function boardView(rows=[]){
+  if(!rows.length)return ''
+  const asOf=rows.at(-1).month
+  const horizons=[['1M',1],['3M',3],['6M',6],['YTD',+asOf.slice(5)],['1Y',12]]
+  const serial=x=>Number(x.month.slice(0,4))*12+Number(x.month.slice(5))
+  const periods=horizons.filter(([,n])=>n<=rows.length&&rows.slice(-n).every((x,i)=>serial(x)===serial(rows.at(-1))-n+1+i&&finite(x.kospi)&&finite(x.kosdaq)))
+  if(!periods.length)return ''
+  const perf=(id,n)=>rows.slice(-n).reduce((a,x)=>a*(1+x[id]),1)-1
+  return card(title('유가증권시장과 코스닥 비교',esc(asOf)+' 월말 · 가격수익률')+
+    grid(['시장',...periods.map(p=>p[0])],[
+      ['코스피',...periods.map(([,n])=>signed(100*perf('kospi',n)))],
+      ['코스닥',...periods.map(([,n])=>signed(100*perf('kosdaq',n)))],
+      ['코스닥 − 코스피',...periods.map(([,n])=>signed(100*(perf('kosdaq',n)-perf('kospi',n)),'%p'))]])+
+    '<p class="qpNote">각 시장 월간 수익률을 복리로 계산했습니다. 업종별 순위는 거래일별 업종 분류나 공개 지수 이력을 확보한 뒤 제공합니다.</p>')
+}
+const credit=()=>'<div class="qpFoot">자료 '+anchor('한국주식데이터(aikstockdata.com)','https://aikstockdata.com/terms')+' · 원천 금융감독원 DART · 금융위원회 공공데이터포털 · 비영리 이용 / '+anchor('한국은행 ECOS','https://ecos.bok.or.kr/')+' · 금융투자협회 / '+anchor('OECD, Composite Leading Indicators','https://data-explorer.oecd.org/')+' · 조회 '+time(data.checkedAt)+'<br>Board of Governors of the Federal Reserve System (US), U.S. Bureau of Labor Statistics, Federal Reserve Bank of Chicago (NFCI) and U.S. EIA via FRED®, Federal Reserve Bank of St. Louis. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis. '+anchor('이 서비스를 이용하면 FRED® API 이용약관에 동의합니다.','https://fred.stlouisfed.org/docs/api/terms_of_use.html')+'</div>'
 function marketView(){
   const {market:m,macro}=data
-  if(!m?.metrics)return ''
+  if(!m?.metrics)return '<p class="qpHint">검증된 종가 수신 후 시장 분석을 표시합니다.</p>'
   const {metrics:q,brief:b,history:h}=m
   const breadth=controls.breadth,cap=controls.concentration
   const heading=!finite(q.exTop10)?'시장 등락과 시가총액 집중도':q.vw>0&&q.exTop10<=0?'상위 10종목이 주도한 상승':q.vw>0&&q.breadth>.5&&q.exTop10>0?'상위 10종목 밖으로도 확산된 상승':q.decline>.5&&q.exTop10<0?'시장 전반에 걸친 하락':'종목별 방향이 엇갈린 시장'
+  const foreign=(macro?.risk||[]).filter(r=>['DGS10','DEXKOUS','DCOILWTICO'].includes(r.id)&&finite(r.change))
+    .map(r=>r.label+' '+number(r.change,2,true)+r.changeUnit+' ('+r.date.slice(5)+')')
+  const takeaways=[b.domestic,b.rotation,foreign.length?'직전 대비 '+foreign.join(' · '):''].filter(Boolean)
   const first='<div class="qpLead">'+card('<div class="qpStamp"><b>'+(b.slot==='closing'?'CLOSING BRIEF':'MORNING BRIEF')+'</b> '+esc(b.date)+' · '+(b.provisional?'잠정 · ':'')+esc(m.asOf)+' 종가'+(m.stale?' · 지연':'')+'</div><h2>'+heading+'</h2><ol>'+b.lines.map(t=>'<li>'+esc(t)+'</li>').join('')+'</ol><div class="qpCall">'+esc(b.changes)+'</div>','qpBrief')+
     '<div class="qpSide">'+regimes(macro)+'<div class="qpStatus">'+esc(state())+'<a href="#explorer">종목 탐색 ↓</a></div></div></div>'
-  const chartHead='<div class="qpBar"><h2>시장 내부 강도</h2><small>'+esc(m.asOf)+' · 코스피·코스닥 '+number(q.n,0)+'종목</small>'+buttons('period',[['5','1주'],['21','1개월'],['30','30일']],controls.period)+'</div>'
-  const left=card(title('시장 확산',buttons('breadth',[['breadth','상승 비율'],['ad','등락주선'],['ma20','20일선 위']],breadth))+
-    '<div class="qpBig">'+(breadth==='ad'?number(q.ad,0):pct(q[breadth],1))+'<small>'+(breadth==='ad'?'누적 순상승 종목 수':breadth==='breadth'?'1주 변화 '+pp(q.breadth5)+' · 1개월 '+pp(q.breadth21):'대상 '+number(q.ma20N,0)+'종목')+'</small></div>'+
+  const periods=[['5','1주'],['21','1개월'],['63','3개월'],['126','6개월'],['252','1년']].filter(([n])=>+n<h.length)
+  periods.push([String(h.length),'전체'])
+  const chartHead='<div class="qpBar"><h2>시장 내부 강도</h2><small>'+esc(m.asOf)+' · 코스피·코스닥 '+number(q.n,0)+'종목</small>'+buttons('period',periods,String(Math.min(+controls.period,h.length)))+'</div>'
+  const choices=[['breadth','상승 비율'],['ad','등락주선'],['ma20','20일선 위'],['ma60','60일선 위'],['ma200','200일선 위']].filter(([k])=>finite(q[k]))
+  const changes=[finite(q.breadth5)?'1주 '+pp(q.breadth5):'',finite(q.breadth21)?'1개월 '+pp(q.breadth21):''].filter(Boolean).join(' · ')
+  const left=card(title('시장 확산',buttons('breadth',choices,breadth))+
+    '<div class="qpBig">'+(breadth==='ad'?number(q.ad,0):pct(q[breadth],1))+'<small>'+(breadth==='ad'?'누적 순상승 종목 수':breadth==='breadth'?changes:'대상 '+number(q[breadth+'N'],0)+'종목')+'</small></div>'+
     pathChart(h,breadth,breadth==='ad'?v=>number(v,0):v=>pct(v,1),'var(--accent)')+
     block([unit('상승',number(q.up,0),'qpUp'),unit('보합',number(q.flat,0)),unit('하락',number(q.down,0),'qpDown'),unit('중앙값',rate(q.median),paint(q.median))]))
-  const right=card(title('시가총액 집중도',buttons('concentration',[[ 'top2','상위 2'],['top5','5'],['top10','10']],cap))+
-    '<div class="qpBig">'+pct(q[cap],1)+'<small>상위 '+cap.slice(3)+'종목 시총 비중</small></div>'+
+  const n=cap.slice(3),contribution=q[n==='10'?'contribution':'contribution'+n],ex=q['exTop'+n]
+  const caps=[['top2','상위 2'],['top5','5'],['top10','10']].filter(([k])=>finite(q[k]))
+  const exposure=[finite(q.vw)?unit('시총가중',rate(q.vw),paint(q.vw)):'',finite(q.ew)?unit('동일가중',rate(q.ew),paint(q.ew)):'',
+    finite(contribution)?unit('상위 '+n+' 기여',pp(contribution)):'',finite(ex)?unit(n+'종목 제외',rate(ex)):''].filter(Boolean)
+  const right=card(title('시가총액 집중도',buttons('concentration',caps,cap))+
+    '<div class="qpBig">'+pct(q[cap],1)+'<small>상위 '+n+'종목 시총 비중</small></div>'+
     pathChart(h,cap,v=>pct(v,1),'var(--phase-recovery)')+
-    block([unit('시총가중',rate(q.vw),paint(q.vw)),unit('동일가중',rate(q.ew),paint(q.ew)),unit('상위 10 기여',pp(q.contribution)),unit('10종목 제외',rate(q.exTop10))]))
+    (exposure.length?block(exposure):muted('전일 시총 대조 후 가중 수익률을 표시합니다.')))
+  const levels=[['위험 평균 Z',q.riskZ,x=>number(x,2,true)],['연율 변동성',q.volatility,x=>pct(x,1)],['등락률 표준편차',q.dispersion,pct],['거래대금 상위 10',q.turnoverTop10,x=>pct(x,1)],['52주 신고가',q.high52Count,x=>number(x,0)+'개'],['52주 신저가',q.low52Count,x=>number(x,0)+'개']]
   const risk=card(title('시장 위험 지표','가격수익률 · 자체 산출')+
-    block([unit('위험 평균 Z',number(q.riskZ,2,true)),unit('연율 변동성',pct(q.volatility,1)),unit('종목 간 분산도¹',pct(q.dispersion)),unit('20일선 상회',pct(q.ma20,1)),unit('52주 신고가',pct(q.high52)),unit('52주 신저가',pct(q.low52))])+
-    '<p class="qpCall">'+esc(b.tactical)+'</p><details><summary>산식과 표본 범위</summary><p>시장 수익률은 전일 시가총액 확인 종목 '+number(q.matched,0)+'개 기준입니다. 상위 10개를 제외할 때 나머지 비중을 다시 100%로 조정합니다. 공식 지수와 다를 수 있습니다. 등락주선은 '+esc(q.adSince)+'부터 상승 종목 수에서 하락 종목 수를 뺀 값의 누적입니다.</p><p>위험 평균 Z는 5일 시총가중 변동성, ¹종목 간 등락률 표준편차, 상승 비율의 음수, 상위 10개 비중을 각각 최근 20거래일로 표준화해 25%씩 합산합니다. 연율 변동성은 20일 표준편차 × √252입니다. 52주 고저가만 코넥스 포함 '+number(q.universe52,0)+'종목 기준입니다. 60일·200일선은 이력 부족으로 보류합니다.</p></details>')
+    block(levels.filter(([,v])=>finite(v)).map(([name,v,fmt])=>unit(name,fmt(v))))+
+    '<p class="qpCall">'+esc(b.tactical)+'</p>'+(takeaways.length?'<p class="qpNote">'+esc(takeaways.join('　'))+'</p>':'')+
+    '<details><summary>산식과 표본 범위</summary><p>시장 수익률은 전일 시가총액 확인 종목 '+number(q.matched,0)+'개 기준입니다. 상위 종목 제외 시 나머지 비중을 다시 100%로 조정합니다. 공식 지수와 다를 수 있습니다. 등락주선은 '+esc(q.adSince)+'부터 상승 종목 수에서 하락 종목 수를 뺀 값의 누적입니다.</p><p>위험 평균 Z는 5일 시총가중 변동성, 종목 간 등락률 표준편차, 상승 비율의 음수, 상위 10개 비중을 각각 20거래일로 표준화해 25%씩 합산합니다. 연율 변동성은 20일 표준편차 × √252입니다.'+(q.universe52?' 52주 종가 고저가 집계는 코넥스 포함 '+number(q.universe52,0)+'종목 기준이며 체결이 있고 200일 이상 이력이 있는 종목을 셉니다.':'')+'</p></details>')
   const {weight:w,term}=controls
-  const styles=stylePerformance(m.styles,w,term).filter(s=>s.id!=='market')
-  const spread=spreadPerformance(sizeSpread(m.styles,w))
-  const periods=['1D','1W','1M']
+  const all=stylePerformance(m.styles,w,term).filter(s=>s.id!=='market')
+  const styles=all.filter(s=>finite(s.values[term]))
+  const spread=spreadPerformance(sizeSpread(m.styles,w)).filter(s=>finite(s.r))
+  const available=['1D','1W','1M','3M','6M','YTD','1Y'].filter(t=>all.some(s=>finite(s.values[t])))
   const bars=styles.map(s=>{
-    const v=s.values[term],mx=Math.max(.001,...styles.map(z=>Math.abs(z.values[term]||0)))
-    return '<div class="qpRow"><span>'+esc(s.label)+'</span><div><i style="width:'+Math.abs(v||0)/mx*49+'%;'+(v<0?'right':'left')+':50%;background:var(--'+(v<0?'down':'up')+')"></i></div><b class="'+paint(v)+'">'+rate(v)+'</b></div>'
+    const v=s.values[term],mx=Math.max(.001,...styles.map(z=>Math.abs(z.values[term])))
+    return '<div class="qpRow"><span>'+esc(s.label)+'</span><div><i style="width:'+Math.abs(v)/mx*49+'%;'+(v<0?'right':'left')+':50%;background:var(--'+(v<0?'down':'up')+')"></i></div><b class="'+paint(v)+'">'+rate(v)+'</b></div>'
   }).join('')
-  const rotation=card(title('한국 스타일',buttons('term',periods.map(k=>[k,k]),term))+'<div class="qpRotation">'+bars+'</div><a href="/styles.html">기간별 성과와 로테이션 →</a>')
-  const factor=card(title('규모 롱숏','소형주 매수 · 대형주 매도')+block(spread.slice(0,3).map(s=>unit(s.term,rate(s.r),paint(s.r))))+'<p class="qpNote">매일 두 그룹의 수익률 차이를 복리로 누적합니다. QuantPort 자체 산출이며 KoreaFactors의 SMB와 정의가 다릅니다.</p><a href="/factors.html">팩터 성과와 기여도 →</a>')
-  const calendar=card(title('주요 경제 일정','미국 현지 예정일')+'<div class="qpEvents">'+(b.events||[]).map(e=>'<div><b>'+esc(e.date.slice(5).replace('-','.'))+'</b>'+anchor(e.label,e.url)+'</div>').join('')+'</div>')
+  const rotation=card(title('한국 스타일',buttons('term',available.map(k=>[k,k]),term))+'<div class="qpRotation">'+(bars||muted('연속 시세를 확인하고 있습니다.'))+'</div><a href="/styles.html">기간별 성과와 로테이션 →</a>')
+  const factor=card(title('규모 롱숏','소형주 매수 · 대형주 매도')+(spread.length?block(spread.slice(0,3).map(s=>unit(s.term,rate(s.r),paint(s.r)))):muted('두 그룹의 공통 거래일을 확인하고 있습니다.'))+'<p class="qpNote">매일 두 그룹의 수익률 차이를 복리로 누적합니다. QuantPort 자체 산출이며 KoreaFactors의 SMB와 정의가 다릅니다.</p><a href="/factors.html">팩터 성과와 기여도 →</a>')
+  const calendar=b.events?.length?card(title('주요 경제 일정','미국 현지 예정일')+'<div class="qpEvents">'+b.events.map(e=>'<div><b>'+esc(e.date.slice(5).replace('-','.'))+'</b>'+anchor(e.label,e.url)+'</div>').join('')+'</div>'):''
   return first+chartHead+'<div class="qpPair">'+left+right+'</div>'+risk+
     '<div class="qpBar"><h2>스타일과 팩터</h2>'+buttons('weight',[['vw','시가총액가중'],['ew','동일가중']],w)+'</div><div class="qpPair">'+rotation+factor+'</div>'+
-    '<p class="qpNote">업종별 분석은 거래일별 업종 분류를 확인한 후 제공합니다. 가격수익률 기준이며 배당은 포함하지 않습니다.</p>'+riskView(macro?.risk)+calendar+credit()
+    boardView(m.indexMonths)+focusView(m)+breadthTable(h)+riskView(macro?.risk)+calendar+credit()
+}
+const actionURL='https://github.com/wjdqlsl7794-boop/quant-insight/actions'
+let jobs
+function jobView(){
+  const states={success:'성공',failure:'실패',cancelled:'취소',timed_out:'시간 초과',skipped:'건너뜀',in_progress:'실행 중',queued:'대기',waiting:'대기'}
+  const runs=(jobs?.runs||[]).filter(x=>Number.isSafeInteger(x.id))
+  const published=jobs?.published
+  return card(title('서버 자동화',anchor('GitHub Actions',actionURL+'/workflows/port-refresh.yml'))+
+    '<p class="qpNote">평일 한국시간 06:30 해외·거시 점검, 07:00 장전 브리핑, 15:45 종가 확인. 16:15 · 17:00 · 18:00 · 18:45 재검증. 국내 시세는 다음 영업일 제공 기준이며 휴장일에는 마지막 종가를 유지합니다.</p>'+
+    (published?'<p class="qpCall">최근 게시본　'+esc(published.id)+' KST · '+esc(published.asOf)+' 종가 · 집계 '+time(published.checkedAt)+'</p>':'')+
+    (runs.length?grid(['실행 번호','요청 시각','방식','작업 결과'],runs.slice(0,8).map(x=>[anchor('#'+x.id,actionURL+'/runs/'+x.id),time(x.at),x.event==='schedule'?'예약':'수동',esc(states[x.status]||'확인 중')]))+'<p class="qpNote">비공개 시세 점검도 포함한 워크플로 실행 기록입니다. 개별 작업 성공과 새 종가 게시는 구분합니다.</p>':
+    '<p class="qpNote">'+(jobs?'실행 기록은 GitHub Actions에서 확인할 수 있습니다.':'서버 실행 이력을 확인하고 있습니다.')+'</p>'))
 }
 function registry(){
   const {market,macro,logs}=data
-  const status={OK:'정상',WAITING:'대기',KEY_REQUIRED:'키 필요',UPSTREAM:'응답 지연',STALE:'시차 확인',EMPTY:'자료 없음',INVALID:'검증 보류',AUTH:'승인 확인',LIMIT:'호출 제한'}
-  const providers=(macro?.providers||[]).map(p=>[anchor(p.source,p.url),esc(p.label),esc(p.id),esc(p.asOf||'N/A'),esc(p.coverage),esc(status[p.status]||p.status),esc(p.lag),esc(p.permission)])
-  providers.unshift([anchor('한국주식데이터',market.url),'시장·스타일','AIK',esc(market.asOf),number(market.metrics.n,0),market.stale?'시차 확인':'정상','T+1','비영리·출처'])
-  return card(title('공개 연구 데이터 현황',esc(state()))+grid(['공급원','자료','코드','관측일','관측 수¹','상태','공표','공개 범위'],providers)+
-    '<p class="qpNote">¹ 시계열 관측 수, AIK는 시장 종목 수입니다. 관측일과 실제 공표일은 다릅니다. 자료에 따라 재배포 권한을 확인한 파생 결과만 보관합니다.</p>'+
-    '<details><summary>인증 방식과 최종 수신 시각</summary>'+grid(['코드','수신','주기','인증','이용 조건'],(macro?.providers||[]).map(p=>[anchor(p.id,p.endpoint),time(p.lastSuccessAt),esc(p.frequency),esc(p.auth),esc(p.license)]))+'</details>'+
-    '<p class="qpNote">KRX 지수·ETF는 관리자 전용입니다. KoreaFactors는 출처 표기 외 자동 수집 및 재배포 허가를 확인하지 못해 서버 수집을 중지한 상태입니다. 네이버·Yahoo는 원문 링크만 연결합니다.</p>')+
-    card(title('수집 및 검증 이력','07:00 / 15:45 KST · 목표 시각')+(logs?.length?grid(['확인 시각','종가','종목','시장','한국','미국','수정 월'],[...logs].reverse().map(x=>[time(x.checkedAt),esc(x.asOf),number(x.n,0),esc(x.market),esc(x.kr),esc(x.us),esc(x.revisions)])):'<p class="qpHint">운영 서버의 실행 기록을 확인 중입니다.</p>')+'<p class="qpNote">종가 재검증 16:15 · 17:00 · 18:00 · 18:45 KST. 최종 수집 전에는 이전 종가 기준의 잠정 결과를 유지합니다.</p>')+credit()
+  const permissions={'attribution':'출처 표기','derived-only':'가공 결과','validation-only':'검산 전용'}
+  const providers=(macro?.providers||[]).filter(p=>p.asOf&&p.coverage>0)
+  const issues=(macro?.providers||[]).filter(p=>!p.asOf||!p.coverage)
+  const observed=providers.map(p=>[anchor(p.source,p.url),esc(p.label),esc(p.id),esc(p.asOf),number(p.coverage,0),esc(status[p.status]||p.status),esc(p.lag||'공급원 기준'),esc(permissions[p.permission]||p.permission||'원문 확인')])
+  observed.unshift([anchor('한국주식데이터',market.url),'시장·스타일','AIK',esc(market.asOf),number(market.metrics.n,0),market.stale?'시차 확인':'정상','T+1','비영리·출처'])
+  const checks=(logs||[]).filter(x=>x.krId==='KR_PUBLIC_REGIME_V2')
+  const records=checks.length?grid(['회차 KST','집계 시작','종가','종목','추가 일수','정상 공급','시장','한국','미국','수정 월','시도','소요'],[...checks].reverse().slice(0,12).map(x=>[
+    esc(x.id),time(x.checkedAt),esc(x.asOf),number(x.n,0),number(x.added,0),number(x.sourceOk,0)+' / '+number(x.sourceTotal,0),esc(status[x.market]||x.market),esc(status[x.kr]||x.kr),esc(status[x.us]||x.us),number(x.revisions,0),number(x.attempt,0),number(x.durationMs/1000,1)+'초'])):
+    '<p class="qpNote">새 모형으로 집계된 이력부터 표시합니다. 현재 확인 시각 '+time(data.checkedAt)+'</p>'
+  const errors=checks.filter(x=>x.errors?.length)
+  const diagnostics=errors.length?'<details><summary>공급원 지연 및 오류 기록</summary>'+grid(['회차','코드 · 상태'],errors.reverse().slice(0,12).flatMap(x=>x.errors.map(([id,s])=>[esc(x.id),esc(id)+' · '+esc(status[s]||s)])))+'</details>':''
+  const available=providers.filter(p=>p.lastSuccessAt)
+  const auth=available.length?'<details><summary>인증 방식과 최종 수신 시각</summary>'+grid(['코드','수신','주기','인증','이용 조건'],available.map(p=>[anchor(p.id,p.endpoint),time(p.lastSuccessAt),esc(p.frequency||'공급원 기준'),esc(p.auth==='none'?'공개':p.auth||'원문 확인'),esc(p.license||'원문 확인')]))+'</details>':''
+  return card(title('공개 연구 데이터 현황',esc(state()))+grid(['공급원','자료','코드','관측일','관측 수¹','상태','공표','공개 범위'],observed)+
+    '<p class="qpNote">¹ 시계열 관측 수, AIK는 시장 종목 수입니다. 관측일과 실제 공표일은 다릅니다. 허용된 가공 결과만 보관합니다.</p>'+
+    (issues.length?'<details><summary>미수신 및 선택 자료 '+issues.length+'건</summary>'+grid(['공급원','자료','코드','상태'],issues.map(p=>[anchor(p.source,p.url),esc(p.label),esc(p.id),esc(status[p.status]||'확인 중')]))+'</details>':'')+auth+
+    '<p class="qpNote">KRX 지수·ETF는 관리자 전용입니다. KoreaFactors는 자동 수집과 재배포 승인 전까지 원문을 연결합니다. 네이버·Yahoo는 원문 링크만 제공합니다.</p>')+
+    '<div id="qpJobs">'+jobView()+'</div>'+card(title('분석 집계 기록','서버 조회와 예약 호출 모두 포함')+records+diagnostics+'<p class="qpNote">회차별 마지막 집계 기준입니다. 추가 일수는 이전 저장본에 없던 거래일 수, 정상 공급은 시계열 중 지연 없이 수신한 건수입니다. 같은 회차 내 재시도는 한 줄에 합산합니다.</p>')+credit()
+}
+async function loadJobs(){
+  if(!$('#qpRegistry'))return
+  try{
+    const r=await fetch('/api/edition?runs=1',{credentials:'omit',signal:AbortSignal.timeout(20000)})
+    const result=r.ok?await r.json():null
+    jobs=Array.isArray(result?.runs)?result:{}
+  }catch{jobs={}}
+  if($('#qpJobs'))$('#qpJobs').innerHTML=jobView()
 }
 function render(){
   if($('#qpHome'))$('#qpHome').innerHTML=marketView()
@@ -137,10 +240,12 @@ async function read(url){
 async function refresh(){
   if(busy)return
   busy=true;failed=false
+  loadJobs()
   render()
   if(!done)read('/api/edition').then(x=>{
     if(!done&&x.checkedAt>data.checkedAt&&x.market.asOf>=data.market.asOf){
       data={...x,warning:'ARCHIVE'}
+      document.dispatchEvent(new CustomEvent('qp-edition',{detail:data}))
       rememberPublic(data);render()
     }
   }).catch(()=>{})
@@ -156,7 +261,9 @@ async function refresh(){
       if(previous?.series?.length&&(next.macro[id]?.series?.at(-1)?.month||'')<previous.series.at(-1).month)
         next.macro[id]={...previous,stale:true}
     }
+    if(data.market.indexMonths?.length&&!next.market.indexMonths?.length)next.market.indexMonths=data.market.indexMonths
     data=next;rememberPublic(data)
+    document.dispatchEvent(new CustomEvent('qp-edition',{detail:data}))
   }catch{failed=true}
   finally{busy=false;done=true;render()}
 }

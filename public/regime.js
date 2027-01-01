@@ -11,7 +11,7 @@ function setTheme(dark) {
   theme.setAttribute('aria-label',theme.title)
   $('meta[name="theme-color"]').content=dark?'#0e151e':'#f5f7f9'
 }
-try { setTheme(localStorage.getItem('quantport.theme')==='dark') } catch { setTheme(false) }
+try { setTheme(localStorage.getItem('quantport.theme')!=='light') } catch { setTheme(true) }
 theme.onclick=()=>{
   setTheme(document.documentElement.dataset.theme!=='dark')
   try {localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)} catch {}
@@ -38,7 +38,7 @@ const phases={
 }
 const name=p=>phases[p]?.[0]??'미판정'
 const storageKey='quantport.macro.model-b.v1'
-const num=(n,d=4)=>Number.isFinite(n)?(n>0?'+':'')+n.toFixed(d):'—'
+const num=(n,d=4)=>Number.isFinite(n)?(n>0?'+':'')+n.toFixed(d):'입력 대기'
 const put=(id,s)=>$(id).textContent=s
 const alertUser=(s,bad=false)=>{put('#alert',s);$('#alert').className=bad?'error':''}
 let local=[],items=[],series=[],visible=[],range=36
@@ -96,7 +96,7 @@ function inputs(rows) {
     const recent=points.at(-1),originals=new Map(local.map(r=>[r.month,r[key]]))
     const common=points.findLast(p=>p.month<=series.at(-1)?.month && Number.isFinite(originals.get(p.month)))
     const tr=el('tr'),label=el('td',title)
-    const fred=el('td'),last=el('td','—'),diff=el('td','—')
+    const fred=el('td'),last=el('td',id?'수신 대기':'직접 관리'),diff=el('td',id?'공통월 없음':'비교 제외')
     label.title=key
     if (row && originals.get(row.month)==null) label.append(el('small','FRED 자동 보완'))
     if (id) {
@@ -114,7 +114,7 @@ function inputs(rows) {
         diff.append(el('br'),el('small',common.month))
       }
     } else fred.textContent='파일 입력'
-    tr.append(label,el('td',ticker),el('td',row?.month??'—'),el('td',row?String(+row[key].toFixed(4))+unit:'—'),fred,last,diff)
+    tr.append(label,el('td',ticker),el('td',row?.month??'미입력'),el('td',row?String(+row[key].toFixed(4))+unit:'입력 대기'),fred,last,diff)
     body.append(tr)
   })
 }

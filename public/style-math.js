@@ -1,7 +1,12 @@
 // Public aggregate cache for the network-isolated factors page. Never serialize a
 // response object, a stock-level row, portfolio data or any imported material.
+import {koreaModel} from './kr-model.js'
 const cacheKey='quantport.public.style.summary.v1'
-const ids=['large','mid','small','momentum','lowVol','market']
+export const styleLabels={large:'대형주',mid:'중형주',small:'소형주',lowVol:'저변동성',momentum:'단기 강세',market:'시장 전체',
+  weak:'단기 약세',highVol:'고변동성',lowBeta:'저베타',highBeta:'고베타',liquid:'고유동성',illiquid:'저유동성',longTrend:'장기 모멘텀'}
+const ids=Object.keys(styleLabels)
+const v2='KR_PUBLIC_REGIME_V2'
+const v1='KR_PUBLIC_REGIME_V1'
 export const phases={Recovery:'회복',Expansion:'확장',Slowdown:'후퇴',Contraction:'수축'}
 const finite=Number.isFinite
 const valid=n=>finite(n)&&n>-1
@@ -33,15 +38,17 @@ function publicOnly(data){
     if(series.length)map.set(s.id,{id:s.id,series})
   }
   const series=[]
-  if(macro?.kr?.id==='KR_PUBLIC_REGIME_V1'&&Array.isArray(macro.kr.series)){
+  const primary=koreaModel(macro)??macro?.kr
+  const modelId=primary?.id===v2?v2:v1
+  if([v1,v2].includes(primary?.id)&&Array.isArray(primary.series)){
     let last=''
-    for(const r of macro.kr.series){
+    for(const r of primary.series){
       if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(r?.month)||r.month<=last)return {styles:[...map.values()],kr:[]}
       last=r.month
       if(Object.hasOwn(phases,r.regime)&&finite(r.level)&&finite(r.delta))series.push({month:r.month,regime:r.regime,level:r.level,delta:r.delta})
     }
   }
-  return {styles:[...map.values()],kr:series}
+  return {styles:[...map.values()],kr:series,modelId}
 }
 export function rememberPublic(data,storage){
   try{
@@ -51,7 +58,11 @@ export function rememberPublic(data,storage){
     const previous=readPublic(store)
     for(const key of ['styles','kr']){
       const last=x=>key==='styles'?x.styles.map(s=>s.series.at(-1).date).sort().at(-1):x.kr.at(-1)?.month
-      if((last(next)??'')<(last(previous)??''))next[key]=previous[key]
+      if(key==='kr'&&previous.modelId===v2&&next.modelId!==v2||
+        (key!=='kr'||previous.modelId===next.modelId||!next.kr.length)&&(last(next)??'')<(last(previous)??'')){
+        next[key]=previous[key]
+        if(key==='kr')next.modelId=previous.modelId
+      }
     }
     store.setItem(cacheKey,JSON.stringify(next))
   }catch{} // The analytics still run when storage is disabled.
@@ -59,10 +70,10 @@ export function rememberPublic(data,storage){
 export function readPublic(storage){
   try{
     const data=JSON.parse((storage??localStorage).getItem(cacheKey))
-    return publicOnly({market:{styles:data.styles},macro:{kr:{id:'KR_PUBLIC_REGIME_V1',series:data.kr}}})
+    return publicOnly({market:{styles:data.styles},macro:{kr:{id:data.modelId??v1,series:data.kr}}})
   }catch{return {styles:[],kr:[]}}
 }
-const labels={large:'대형주',mid:'중형주',small:'소형주',lowVol:'저변동성',momentum:'모멘텀',market:'시장 전체'}
+
 export function styleRows(styles,w){
   if(!['vw','ew'].includes(w))throw Error('가중 방식 오류')
   const {styles:checked}=publicOnly({market:{styles}})
@@ -74,7 +85,7 @@ export function styleRows(styles,w){
       const gap=prior&&(r?.baseDate?r.baseDate!==prior:Date.parse(date)-Date.parse(prior)>10*86400000)
       return {date,baseDate:r?.baseDate??prior,r:gap?null:r?.[w]??null,n:r?.n??null}
     })
-    return {id:s.id,label:labels[s.id],rows}
+    return {id:s.id,label:styleLabels[s.id],rows}
   })
 }
 export function windowRows(rows,term){
@@ -114,12 +125,17 @@ export function stylePerformance(styles,w,term,levels=[],relative=false){
 // Style spread ≠ published SMB. Rebalance the two sides daily and compound
 // that day's spread. Do not subtract two terminal wealth values.
 export function sizeSpread(styles,w){
+  return priceSpread(styles,w,'small','large')
+}
+export function priceSpread(styles,w,longId,shortId){
+  if(longId===shortId)return []
   const xs=styleRows(styles,w)
-  const large=xs.find(s=>s.id==='large'),small=xs.find(s=>s.id==='small')
+  const large=xs.find(s=>s.id===shortId),small=xs.find(s=>s.id===longId)
   if(!large||!small)return []
   return small.rows.map((r,i)=>{
-    const a=large.rows[i].r
-    return {...r,long:r.r,short:a,r:valid(a)&&valid(r.r)?val(r.r-a):null}
+    const other=large.rows[i],a=other.r
+    if(!valid(a)||!valid(r.r)||r.baseDate!==other.baseDate)return {date:r.date,baseDate:r.baseDate,long:null,short:null,r:null}
+    return {date:r.date,baseDate:r.baseDate,long:r.r,short:a,r:val(r.r-a)}
   })
 }
 export function spreadPerformance(rows){
@@ -166,4 +182,91 @@ export function rollingFactors(rows,code,n){
 }
 export function conditionalSharpe({mean,sd}){
   return finite(mean)&&finite(sd)&&sd>0?Math.sqrt(12)*mean/sd:null
+}
+
+// Retain only the unbroken suffix shared by all displayed legs. A missing
+// return must interrupt the plotted and compounded path, never be a flat day.
+export function continuous(rows){
+  const i=rows.findLastIndex((r,i)=>!valid(r.r)||i>0&&r.baseDate&&r.baseDate!==rows[i-1].date)
+  return rows.slice(i+1)
+}
+export function pairMetrics(rows){
+  if(!rows.length||rows.some(r=>!valid(r.r)))return null
+  let wealth=1,peak=1,mdd=0,wins=0
+  const dd=rows.map(({date,r})=>{
+    wealth*=1+r;peak=Math.max(peak,wealth)
+    mdd=Math.min(mdd,wealth/peak-1)
+    if(r>0)wins++
+    return {date,r:wealth/peak-1}
+  })
+  const returns=rows.map(x=>x.r),mean=sum(returns)/rows.length
+  const sd=rows.length>1?Math.sqrt(sum(returns.map(v=>(v-mean)**2))/(rows.length-1)):null
+  return {n:rows.length,net:wealth-1,mdd,hit:wins/rows.length,dd,sd}
+}
+export function rollingDaily(rows,n,kind='return'){
+  if(!Number.isSafeInteger(n)||n<1)throw Error('롤링 기간을 확인하세요.')
+  return rows.slice(n-1).map((r,i)=>{
+    const window=rows.slice(i,i+n)
+    const stats=continuous(window).length===n?pairMetrics(window):null
+    const value=kind==='sharpe'?(stats?.sd>0?sum(window.map(x=>x.r))/n/stats.sd*Math.sqrt(252):null):stats?.net
+    return {date:r.date,r:value??null}
+  })
+}
+export function rollingSharpe(rows,code,n){
+  if(!Number.isSafeInteger(n)||n<2)throw Error('롤링 기간을 확인하세요.')
+  return rows.slice(n-1).map((r,i)=>{
+    const window=rows.slice(i,i+n)
+    const values=window.map(x=>x[code])
+    const complete=window.every((p,j)=>serial(p.date)===serial(r.date)-n+1+j)
+    const stats=complete?pairMetrics(values.map(r=>({r}))):null
+    // Match the existing KoreaFactors panel's geometric annual return / sigma.
+    return {date:r.date,r:stats?.sd>0?Math.expm1(Math.log1p(stats.net)*12/n)/(stats.sd*Math.sqrt(12)):null}
+  })
+}
+export function publicPairs(styles,w){
+  const groups=[['규모','small','large'],['단기 모멘텀','momentum','weak'],['단기 반전','weak','momentum'],
+    ['저변동성','lowVol','highVol'],['저베타','lowBeta','highBeta'],['유동성','liquid','illiquid']]
+  return groups.map(([label,long,short])=>({label,long,short,rows:continuous(priceSpread(styles,w,long,short))})).filter(x=>x.rows.length)
+}
+export function rollingRank(items,days){
+  const lists=items.filter(s=>s.id!=='market').map(s=>({...s,rows:rollingDaily(s.rows,days)}))
+  return lists.map(s=>({...s,rows:s.rows.map(({date,r},i)=>{
+    const peers=lists.map(x=>x.rows[i]?.r).filter(finite)
+    return {date,r:finite(r)&&peers.length===lists.length?1+peers.filter(v=>v>r+1e-12).length:null}
+  })}))
+}
+
+// Restrict estimates to a common contiguous window. Constant spreads have
+// no correlation and are omitted rather than assigned zero.
+export function pairCorrelation(pairs,limit=63){
+  if(!Number.isSafeInteger(limit)||limit<2||pairs.length<2)return null
+  const n=Math.min(limit,...pairs.map(p=>continuous(p.rows).length))
+  if(n<2)return null
+  const dates=pairs[0].rows.slice(-n).map(x=>x.date)
+  const vectors=[]
+  for(const p of pairs){
+    const sample=p.rows.slice(-n)
+    if(sample.some((r,i)=>r.date!==dates[i]))return null
+    const mean=sum(sample.map(x=>x.r))/n
+    const delta=sample.map(x=>x.r-mean),norm=Math.hypot(...delta)
+    if(norm>1e-12)vectors.push({label:p.label,values:delta.map(v=>v/norm)})
+  }
+  if(vectors.length<2)return null
+  return {n,labels:vectors.map(x=>x.label),values:vectors.map(a=>vectors.map(b=>
+    Math.max(-1,Math.min(1,sum(a.values.map((v,i)=>v*b.values[i]))))))}
+}
+
+// A spread between published long/short factor returns is not a portfolio
+// decomposition. Compound only simultaneous monthly observations.
+export function monthlyPair(rows,a,b){
+  if(a===b)return []
+  let previous=null
+  const points=[]
+  for(const row of rows){
+    if(previous!==null&&serial(row.date)!==previous+1)points.length=0
+    previous=serial(row.date)
+    if(!valid(row[a])||!valid(row[b])||!valid(row[a]-row[b])){points.length=0;continue}
+    points.push({date:row.date,r:row[a]-row[b],long:row[a],short:row[b]})
+  }
+  return points
 }

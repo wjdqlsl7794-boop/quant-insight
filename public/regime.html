@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0b1018">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>QuantPort · 경기국면</title>
 <link rel="icon" href="/logo.svg">
@@ -15,6 +15,8 @@
 <link rel="stylesheet" href="/intelligence.css">
 <script type="module" src="/intelligence.js"></script>
 <link rel="stylesheet" href="/macro-desk.css">
+<link rel="stylesheet" href="/terminal.css">
+<script type="module" src="/terminal.js"></script>
 </head>
 <body class="desk-regime">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -27,12 +29,14 @@
 <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.6 1.6m12.8 12.8L20 20M4 20l1.6-1.6M18.4 5.6 20 4"/></symbol>
 </svg>
 <header><div class="wrap top">
-  <a class="brand" href="/#market"><img src="/logo.svg" alt="" width="32" height="32">QuantPort</a>
+  <a class="brand" href="/"><img src="/logo.svg" alt="" width="32" height="32">QuantPort</a>
   <nav aria-label="화면 선택">
+    <a href="/#overview">홈</a>
     <a href="/#market">시장</a>
     <a href="/regime.html" aria-current="page">국면</a>
     <a href="/styles.html">스타일</a>
     <a href="/factors.html">팩터</a>
+    <a href="/lab.html">전략 연구실</a>
     <a href="/#portfolio">포트폴리오</a>
     <a href="/data.html" id="dataLink">데이터</a>
   </nav>
@@ -55,6 +59,7 @@
 <main class="wrap">
   <div id="qpModels"></div>
   <div id="qpGraphs"></div>
+  <a class="labJump" href="/lab.html">국면별 수익률과 과거 유사 구간 비교 <b>전략 연구실 →</b></a>
   <div id="qpPulse"></div>
   <details id="qpLegacy"><summary>기존 미국 Model B · 브라우저 보관 자료와 복구</summary><button id="importToggle" aria-controls="source" aria-expanded="true">원자료 관리</button>
   <section id="source" class="panel">
@@ -72,9 +77,9 @@
   <p id="alert" role="status"></p>
   <section class="panel" id="overview" aria-label="국면 요약">
     <div><small id="vintage">최근 판정</small><strong id="phase">입력 대기</strong><span id="previous" class="fine"></span></div>
-    <div><small>국면 지수</small><strong id="level">—</strong><span class="fine">순방향 칼만 필터</span></div>
-    <div><small>전월차</small><strong id="delta">—</strong><span class="fine">이번 달 − 지난달</span></div>
-    <div><small id="inputMonth">원자료 충족</small><strong id="macroCount">—</strong><span id="coverage" class="fine"></span></div>
+    <div><small>국면 지수</small><strong id="level">입력 대기</strong><span class="fine">순방향 칼만 필터</span></div>
+    <div><small>전월차</small><strong id="delta">입력 대기</strong><span class="fine">이번 달 − 지난달</span></div>
+    <div><small id="inputMonth">원자료 충족</small><strong id="macroCount">입력 대기</strong><span id="coverage" class="fine"></span></div>
   </section>
   <p id="pending" class="fine"></p>
   <div id="charts" hidden>
