@@ -16,7 +16,10 @@ const format = time => new Date(time).toISOString().slice(0, 10)
 const fields = fn => Object.fromEntries(TERMS.map(term => [term, fn(term)]))
 const difference = (a, b) => a == null || b == null ? null : a - b
 const ratio = (a, b) => b > 0 ? a / b - 1 : null
-const fail = code => { throw new Error(code) }
+// Only locally assigned stages may reach telemetry. Never forward a provider's
+// message, response, URL, security identifier or rejected value.
+const stage = Symbol('krx.validation')
+const fail = (code, field) => { throw Object.assign(new Error(code), { [stage]: field }) }
 const reason = error => ['AUTH','EMPTY'].includes(error?.message) ? error.message : 'UPSTREAM'
 
 // Clamp March 31 to February's last day before looking for an open session.
@@ -26,49 +29,49 @@ function minusMonths(day, term) {
   return end - Math.max(0, new Date(end).getUTCDate() - date.getUTCDate()) * DAY
 }
 
-function num(input, min = 0) {
+function num(input, min = 0, field = 'NUMBER') {
   if (input == null || input === '-' || input === '') return null
-  if (!['string', 'number'].includes(typeof input)) fail('UPSTREAM')
+  if (!['string', 'number'].includes(typeof input)) fail('UPSTREAM', field)
   const raw = String(input).trim()
-  if (!/^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?|\.\d+)$/.test(raw)) fail('UPSTREAM')
+  if (!/^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?|\.\d+)$/.test(raw)) fail('UPSTREAM', field)
   const value = Number(raw.replaceAll(',', ''))
-  if (value < min || value > Number.MAX_SAFE_INTEGER) fail('UPSTREAM')
+  if (value < min || value > Number.MAX_SAFE_INTEGER) fail('UPSTREAM', field)
   return value
 }
 
 function quotes(rows, market, day, key, historical = false) {
   const etf = market === 'ETF'
-  function label(value) {
+  function label(value, field = 'NAME') {
     if (typeof value !== 'string' || !value.trim() || value.length > 200 ||
-        /[<>\u0000-\u001f]/.test(value) || value.includes(key)) fail('UPSTREAM')
+        /[<>\u0000-\u001f]/.test(value) || value.includes(key)) fail('UPSTREAM', field)
     return value.trim()
   }
-  if (!Array.isArray(rows) || rows.length > 5000) fail('UPSTREAM')
+  if (!Array.isArray(rows) || rows.length > 5000) fail('UPSTREAM', 'ROWS')
   const byCode = new Map()
   let benchmark = null
   for (const row of rows) {
-    if (row.BAS_DD !== day) fail('UPSTREAM')
+    if (row?.BAS_DD !== day) fail('UPSTREAM', 'DATE')
     const name = label(etf ? row.ISU_NM : row.IDX_NM)
     const normalized = name.replaceAll(/\s/g, '').toUpperCase()
-    const code = etf ? label(row.ISU_CD) : market + ':' + normalized
-    if (etf && !/^(?:[0-9A-Z]{6}|KR[0-9A-Z]{10})$/.test(code)) fail('UPSTREAM')
-    if (byCode.has(code)) fail('UPSTREAM')
-    const close = num(etf ? row.TDD_CLSPRC : row.CLSPRC_IDX)
+    const code = etf ? label(row.ISU_CD, 'CODE') : market + ':' + normalized
+    if (etf && !/^(?:[0-9A-Z]{6}|KR[0-9A-Z]{10})$/.test(code)) fail('UPSTREAM', 'CODE')
+    if (byCode.has(code)) fail('UPSTREAM', 'DUPLICATE')
+    const close = num(etf ? row.TDD_CLSPRC : row.CLSPRC_IDX, 0, 'CLOSE')
     // Missing prices are never converted to zeros or carried forward.
     if (!close) continue
-    const underlying = etf && row.IDX_IND_NM && row.IDX_IND_NM !== '-' ? label(row.IDX_IND_NM) : null
+    const underlying = etf && row.IDX_IND_NM && row.IDX_IND_NM !== '-' ? label(row.IDX_IND_NM, 'UNDERLYING') : null
     const item = {
       market, code, name, style: styleName(name, underlying), close,
     }
     if (!historical) {
-      const rate = num(row.FLUC_RT, -100)
+      const rate = num(row.FLUC_RT, -100, 'RATE')
       item.kind = etf ? 'etf' : 'index'
       item.rate = rate === null ? null : rate / 100
-      item.cap = num(row.MKTCAP)
-      item.value = num(row.ACC_TRDVAL)
+      item.cap = num(row.MKTCAP, 0, 'CAP')
+      item.value = num(row.ACC_TRDVAL, 0, 'VALUE')
     }
     if (etf) {
-      item.nav = num(row.NAV)
+      item.nav = num(row.NAV, 0, 'NAV')
       // Optional new metadata must never drop an otherwise valid owner snapshot.
       for (const [field, source] of [['volume','ACC_TRDVOL'],['aum','INVSTASST_NETASST_TOTAMT'],['indexClose','OBJ_STKPRC_IDX']]) {
         try { item[field] = num(row[source]) } catch { item[field] = null }
@@ -81,7 +84,7 @@ function quotes(rows, market, day, key, historical = false) {
     }
     byCode.set(code, item)
   }
-  if (rows.length && (!byCode.size || (market === 'KOSPI' && !benchmark))) fail('UPSTREAM')
+  if (rows.length && (!byCode.size || (market === 'KOSPI' && !benchmark))) fail('UPSTREAM', 'NO_CLOSE')
   return { byCode, benchmark }
 }
 
@@ -94,11 +97,13 @@ async function readQuotes(fetchImpl, key, market, asOf, deadline, historical = f
     signal: AbortSignal.any([deadline, AbortSignal.timeout(10_000)]),
   })
   if ([401, 403].includes(response.status)) fail('AUTH')
-  if (response.status === 429) fail('LIMIT')
-  if (!response.ok) fail('UPSTREAM')
-  const data = await response.json()
+  if (response.status === 429) fail('LIMIT', 'LIMIT')
+  if (!response.ok) fail('UPSTREAM', response.status >= 500 ? 'HTTP_5XX' : 'HTTP_OTHER')
+  let data
+  try { data = await response.json() } catch { fail('UPSTREAM', 'JSON') }
+  if (!data || typeof data !== 'object') fail('UPSTREAM', 'ENVELOPE')
   if (['401','403'].includes(String(data.respCode))) fail('AUTH')
-  if (String(data.respCode) === '429') fail('LIMIT')
+  if (String(data.respCode) === '429') fail('LIMIT', 'LIMIT')
   return quotes(data.OutBlock_1, market, date, key, historical)
 }
 
@@ -153,11 +158,16 @@ export function styleFeed({ env = process.env, fetchImpl = globalThis.fetch, clo
     const deadline = AbortSignal.timeout(55_000)
     async function read(market, asOf) {
       if (denied.has(market)) fail('AUTH')
-      if (deadline.aborted || ++calls > 32 || ++used > 128) fail('UPSTREAM')
       try {
+        if (deadline.aborted) fail('UPSTREAM', 'DEADLINE')
+        if (++calls > 32 || ++used > 128) fail('UPSTREAM', 'BUDGET')
         return await readQuotes(fetchImpl, key, market, asOf, deadline)
       } catch (e) {
         if (reason(e) === 'AUTH') denied.add(market)
+        else if (market === 'ETF' && reason(e) === 'UPSTREAM') {
+          const fallback = e?.name === 'TimeoutError' ? 'TIMEOUT' : 'REQUEST'
+          log('style_diagnostic', market, e?.[stage] || fallback)
+        }
         throw e
       }
     }
