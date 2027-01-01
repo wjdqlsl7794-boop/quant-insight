@@ -1,5 +1,6 @@
 import {createHash, timingSafeEqual} from 'node:crypto'
 import {readKrxRows, fromFsc, MIN_ROWS} from './feed.mjs'
+import {fscControl} from './benchmark-control.mjs'
 import {marketDay} from './public/calendar-engine.js'
 
 const METHOD = 'KRX_COMMON_V1'
@@ -10,8 +11,8 @@ const EXCLUDED_GROUPS = new Set([
   '수익증권', '주식예탁증권', '외국주권', '외국주식예탁증권', '외국주식', '상장지수펀드',
   'ETF', 'ETN', '신주인수권증권', '신주인수권증서',
 ])
-const privateRoutes = new Set(['snapshot','constituents','latest','validation','history'])
-const dateRoutes = new Set(['snapshot','constituents','validation'])
+const privateRoutes = new Set(['snapshot','constituents','latest','validation','history','control'])
+const dateRoutes = new Set(['snapshot','constituents','validation','control'])
 const codePattern = /^[0-9A-Z]{6}$/
 const compareCode = (a,b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0
 
@@ -118,7 +119,7 @@ export function buildBenchmark({date, daily, master, masterDate, retrievedAt}) {
 
 const errorReply = (status,reason) => ({status,body:{schema_version:2,error:reason,reason}})
 
-function checkAccess(env, auth) {
+function checkAccess(env, auth, requireKrxScope) {
   const token = env.BENCHMARK_SERVICE_TOKEN
   if (typeof token !== 'string' || !/^[A-Za-z0-9._~+/-]{32,512}={0,2}$/.test(token) ||
       Object.entries(env).some(([name,value]) => /(?:KEY|PASSWORD|TOKEN|SECRET)$/.test(name) &&
@@ -127,7 +128,7 @@ function checkAccess(env, auth) {
   const expected = Buffer.from('Bearer ' + token)
   const actual = Buffer.from(typeof auth === 'string' ? auth : '')
   if (actual.length !== expected.length || !timingSafeEqual(actual,expected)) return errorReply(401,'UNAUTHORIZED')
-  if (env.KRX_BENCHMARK_LICENSE_SCOPE !== LICENSE) return errorReply(403,'LICENSE_SCOPE_UNVERIFIED')
+  if (requireKrxScope && env.KRX_BENCHMARK_LICENSE_SCOPE !== LICENSE) return errorReply(403,'LICENSE_SCOPE_UNVERIFIED')
   return null
 }
 
@@ -135,9 +136,7 @@ function checkAccess(env, auth) {
 // establishes only an earliest possible release. In the absence of a confirmed
 // later exchange session, the official FSC T+1 afternoon delivery itself must
 // corroborate the KRX tables, including its verified, complete population.
-function publicationWindow(date, now, snapshot) {
-  const today = new Date(now + 9*3600000).toISOString().slice(0,10)
-  if (date >= today) return {error:'SESSION_NOT_CLOSED'}
+function earliestBusinessDay(date) {
   const day = new Date(date + 'T00:00:00Z')
   let next, session
   do {
@@ -145,6 +144,12 @@ function publicationWindow(date, now, snapshot) {
     next = day.toISOString().slice(0,10)
     session = marketDay(next,'KR')
   } while (session === '주말' || session === '신정 휴장')
+  return {next,session}
+}
+function publicationWindow(date, now, snapshot) {
+  const today = new Date(now + 9*3600000).toISOString().slice(0,10)
+  if (date >= today) return {error:'SESSION_NOT_CLOSED'}
+  const {next,session} = earliestBusinessDay(date)
   const morning = Date.parse(next + 'T08:00:00+09:00')
   if (now < morning) return {error:'KRX_PUBLICATION_PENDING'}
   const asOf = snapshot?.asOf
@@ -161,6 +166,7 @@ function publicationWindow(date, now, snapshot) {
 export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows, fetchControl=fromFsc, fetchImpl=globalThis.fetch, clock=Date.now}) {
   // Bounded process cache. Durable history is read back by the Sites consumer from its DB.
   const cache = new Map(), failures = new Map(), running = new Map(), history = []
+  const independentControl = fscControl({env,fetchControl,fetchImpl,clock,minimumCount:MIN_ROWS.KOSPI})
   let minute = -1, starts = 0
   async function collect(date, key, minimumReceipt) {
     const day = date.replaceAll('-','')
@@ -184,7 +190,7 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
     // The two KRX responses can both look internally consistent when the same
     // issues are missing. FSC's separately delivered full paginated table has an
     // explicit totalCount. Use only its KOSPI codes as a population control.
-    let control
+    let population
     const proof = independentRead?.populationControl
     if (independentRead?.source === 'FSC' && independentRead.asOf === date &&
         proof?.source === 'FSC_TOTAL_COUNT' && proof.day === day &&
@@ -195,17 +201,15 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
         Array.isArray(independentRead.stocks)) {
       // Snapshots from QuantPort's FSC collector are emitted only after its
       // dated page loop accounts for every upstream totalCount row.
-      control = independentRead.stocks.filter(r=>r.market === 'KOSPI')
-      if (control.length !== proof.kospi) invalid('UNIVERSE_CONTROL_MISMATCH')
+      const control = independentRead.stocks.filter(r=>r.market === 'KOSPI')
+      population = new Set(control.map(r=>r.code))
+      if (control.length !== proof.kospi || population.size !== control.length) invalid('UNIVERSE_CONTROL_MISMATCH')
     } else {
-      const controlKey = env.DATA_GO_KR_KEY?.trim()
-      if (!controlKey) invalid('UNIVERSE_CONTROL_NOT_CONFIGURED')
-      try { control = await fetchControl(fetchImpl,controlKey,day,['KOSPI']) }
-      catch (error) { invalid(error?.code === 'AUTH' ? 'UNIVERSE_CONTROL_SOURCE_AUTH' : 'UNIVERSE_CONTROL_UNAVAILABLE') }
+      const result = await independentControl(date,minimumReceipt)
+      if (result.status !== 200) invalid(result.reason)
+      population = result.codes
     }
-    if (!Array.isArray(control) || !control.length) invalid('UNIVERSE_CONTROL_UNAVAILABLE')
-    const population = new Set(control.map(r=>r.code))
-    if (population.size !== control.length || control.length !== value.source_row_count ||
+    if (population.size !== value.source_row_count ||
         [...value.rows,...value.excluded].some(r=>!population.has(r.code))) invalid('UNIVERSE_CONTROL_MISMATCH')
     value.license_scope = LICENSE
     return value
@@ -251,12 +255,22 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
     if (!privateRoutes.has(route)) return null
     const probe = method === 'HEAD' && route === 'snapshot'
     if (method !== 'GET' && !probe) return errorReply(405,'METHOD')
-    const denied = checkAccess(env,auth)
+    const denied = checkAccess(env,auth,route !== 'control')
     if (denied) return denied
     const dated = dateRoutes.has(route)
     if (Array.from(query.keys()).some(k=>k!=='date' || !dated) || query.getAll('date').length !== Number(dated))
       return errorReply(400,'INVALID_QUERY')
     if (probe) return isoDate(query.get('date')) ? {status:204,body:null} : errorReply(400,'INVALID_QUERY')
+    if (route === 'control') {
+      const date = query.get('date'), now = clock()
+      if (!isoDate(date)) return errorReply(400,'INVALID_QUERY')
+      const today = new Date(now + 9*3600000).toISOString().slice(0,10)
+      if (date >= today) return errorReply(409,'SESSION_NOT_CLOSED')
+      const floor = Date.parse(earliestBusinessDay(date).next+'T13:00:00+09:00')
+      if (now < floor) return errorReply(409,'FSC_PUBLICATION_PENDING')
+      const result = await independentControl(date,floor)
+      return result.status === 200 ? {status:200,body:result.summary} : errorReply(result.status,result.reason)
+    }
     if (route === 'history') return {status:200,body:{schema_version:2,scope:'PROCESS_CACHE',runs:history.slice()}}
     // The legacy market feed only supplies a confirmed discovery date for /latest.
     // A dated request always uses the two exact-date KRX endpoints, including after cold start.

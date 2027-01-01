@@ -73,7 +73,11 @@ function harness({env={},clock=()=>epoch,fetchRows,fetchControl,readCachedMarket
   const f = fixture(), calls=[]
   const provider = benchmarkProvider({env:{KRX_API_KEY:'example-krx-key', DATA_GO_KR_KEY:'test-control-key', BENCHMARK_SERVICE_TOKEN:token,
     KRX_BENCHMARK_LICENSE_SCOPE:'OWNER_SNAPSHOT_TRANSFER_STORAGE_DISPLAY',...env},clock,readCachedMarket,
-    fetchControl:fetchControl ?? (async()=>f.daily.map(r=>({code:r.ISU_CD}))),
+    fetchControl: async (fetch,key,day,markets,complete,options)=>{
+      const items = fetchControl ? await fetchControl(fetch,key,day,markets,complete,options) : f.daily.map(r=>({code:r.ISU_CD}))
+      complete({source:'FSC_TOTAL_COUNT',day,total:items.length,kospi:items.length,pages:1})
+      return items.map(r=>({...r,market:'KOSPI'}))
+    },
     fetchRows: fetchRows ?? (async(_,key,day,ep)=>{
       assert.equal(key,'example-krx-key')
       calls.push({day,ep})
@@ -183,7 +187,7 @@ test('trading closure and publication business day can differ; verify actual FSC
   }
   const at=()=>Date.parse('2026-12-31T13:00:00+09:00')
   assert.equal((await harness({clock:at}).call()).status,200)
-  assert.equal((await harness({clock:at,fetchControl:async()=>[]}).call()).body.reason,'UNIVERSE_CONTROL_UNAVAILABLE')
+  assert.equal((await harness({clock:at,fetchControl:async()=>[]}).call()).body.reason,'UNIVERSE_CONTROL_EMPTY')
 })
 
 test('regular T+1 without later price date uses FSC publication at 13:00 including date and total-count control',async()=>{
@@ -229,9 +233,8 @@ test('matching partial large KRX tables need the external dated totalCount contr
   }
   assert.equal((await harness({env:{DATA_GO_KR_KEY:''}}).call()).body.reason,'UNIVERSE_CONTROL_NOT_CONFIGURED')
   assert.equal((await harness({fetchControl:async()=>{throw Object.assign(new Error(),{code:'AUTH'})}}).call()).body.reason,'UNIVERSE_CONTROL_SOURCE_AUTH')
-  for(const params of [{fetchControl:async()=>[]},{fetchControl:async()=>{throw Error('protected upstream failure')}}]) {
-    assert.equal((await harness(params).call()).body.reason,'UNIVERSE_CONTROL_UNAVAILABLE')
-  }
+  assert.equal((await harness({fetchControl:async()=>[]}).call()).body.reason,'UNIVERSE_CONTROL_EMPTY')
+  assert.equal((await harness({fetchControl:async()=>{throw Error('protected upstream failure')}}).call()).body.reason,'UNIVERSE_CONTROL_UNAVAILABLE')
 })
 
 test('reuses an existing same-date completed FSC population in QuantPort with no extra key or request',async()=>{
@@ -256,4 +259,57 @@ test('dated HEAD authenticates the service and use scope without touching the co
   assert.equal((await h.call('snapshot','date=2026-02-30',auth,'HEAD')).status,400)
   assert.equal((await h.call('snapshot','',auth,'HEAD')).status,400)
   assert.equal((await h.call('history','',auth,'HEAD')).status,405)
+})
+
+function diagnostic({change,env={},clock=()=>epoch}={}) {
+  let hits=0
+  const runner=benchmarkProvider({env:{BENCHMARK_SERVICE_TOKEN:token,DATA_GO_KR_KEY:'public-product-key',...env},clock,
+    readCachedMarket:()=>{throw Error('unexpected KRX cache read')}, fetchRows:()=>{throw Error('unexpected KRX request')},
+    fetchImpl:async(raw,options)=>{
+      const u=new URL(raw),page=Number(u.searchParams.get('pageNo')),day=u.searchParams.get('basDt')
+      assert.equal(u.origin,'https://apis.data.go.kr')
+      assert.equal(u.searchParams.get('serviceKey'),'public-product-key')
+      assert.equal(options.headers.AUTH_KEY,undefined)
+      assert.ok(options.signal)
+      hits++
+      const start=page===1?1:1001,end=page===1?1000:1002
+      const items=Array.from({length:end-start+1},(_,i)=>({basDt:day,srtnCd:String(start+i).padStart(6,'0'),
+        mrktCtg:start+i<=701?'KOSPI':'KOSDAQ'}))
+      const payload={response:{header:{resultCode:'00'},body:{pageNo:page,totalCount:'1002',items:{item:items}}}}
+      change?.(payload,page)
+      return Response.json(payload)
+    }})
+  return {hits:()=>hits, call:(credential=auth,day=date)=>runner('GET','/api/benchmark/control',new URLSearchParams({date:day}),credential)}
+}
+test('FSC-only bearer diagnostic verifies all pages and returns dated aggregate counts without KRX scope or cache',async()=>{
+  const h=diagnostic()
+  assert.equal((await h.call('')).status,401)
+  assert.equal(h.hits(),0)
+  const [a,b]=await Promise.all([h.call(),h.call()])
+  assert.equal(a.status,200)
+  assert.deepEqual(a,b)
+  assert.deepEqual(a.body,{schema_version:2,diagnostic_type:'FSC_KOSPI_POPULATION',validation_status:'COMPLETE_DATED_POPULATION',
+    source:'FSC',source_product:'getStockPriceInfo_V3',market:'KOSPI',requested_date:date,trading_date:date,
+    observed_at:new Date(epoch).toISOString(),kospi_code_count:701,source_total_count:1002,pages_read:2})
+  assert.equal((await h.call()).status,200)
+  assert.equal(h.hits(),2)
+  assert.equal((await h.call(auth,'2026-02-29')).status,400)
+  const early=diagnostic({clock:()=>Date.parse('2026-12-31T11:00:00+09:00')})
+  assert.equal((await early.call()).body.reason,'FSC_PUBLICATION_PENDING')
+  assert.equal(early.hits(),0)
+})
+test('FSC-only control rejects duplicate codes across markets/pages, unknown market, wrong date and inconsistent totals',async()=>{
+  for (const change of [(p,n)=>{if (n===2)p.response.body.items.item[0].srtnCd='000001'},
+    (p,n)=>{if(n===1)p.response.body.items.item[0].basDt='20261229'},
+    (p,n)=>{if(n===2)p.response.body.items.item[0].mrktCtg='UNKNOWN'},
+    (p,n)=>{if(n===2)p.response.body.totalCount='1001'},
+    (p,n)=>{if(n===2)p.response.body.pageNo=1}]){
+    const h=diagnostic({change})
+    const result=await h.call()
+    assert.equal(result.status,503)
+    assert.equal(result.body.reason,'UNIVERSE_CONTROL_INVALID')
+    const previous=h.hits()
+    await h.call()
+    assert.equal(h.hits(),previous)
+  }
 })
