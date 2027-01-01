@@ -1,0 +1,49 @@
+#etf,#etfSeries{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+#etf :is(p,small,summary,label){line-height:1.65;color:var(--muted);font-size:12px}
+#etf p{margin:8px 0}
+#etf :is(a,summary){font-weight:600;color:var(--accent);cursor:pointer}
+#etf a:hover{text-decoration:underline}
+#etf :is(.termCard,.etfFilters,.etfActions){min-width:0}
+#etf .etfFilters,#etf .etfActions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+#etf .etfFilters{margin-bottom:12px}
+#etf .etfActions{margin-top:12px}
+#etf .etfActions p{margin-right:auto;color:var(--text)}
+#etf .etfFilters input[type=search]{flex:1 1 225px;min-width:100px}
+#etf :is(select,input:not([type=checkbox]),button:not(.qpSort)){border:1px solid var(--edge);background:var(--card);padding:0 12px;height:35px;border-radius:7px;font:inherit;font-size:13px;color:var(--ink);max-width:100%}
+#etf :is(button:not(.qpSort),select){cursor:pointer}
+#etf button:not(.qpSort):hover{background:var(--highlight)}
+#etf .reportGrid{border:1px solid var(--line);overflow:auto;border-radius:9px;max-height:415px}
+#etf table{white-space:nowrap;min-width:0;width:100%}
+#etf th,#etf td{text-align:right;height:auto;border-bottom:1px solid var(--line);padding:10px 12px}
+#etf th{position:sticky;top:0;z-index:2}
+#etf :is(th,td):first-child{text-align:left;position:sticky;left:0;background:var(--card);z-index:1}
+#etf th:first-child{z-index:3;background:var(--shade)}
+#etf .picked td{background:var(--highlight)}
+#etf .fund{text-align:left;display:flex;gap:10px;align-items:center;font-size:13px;color:var(--ink);cursor:pointer}
+#etf .fund input{margin:0;width:16px;height:16px;accent-color:var(--accent);cursor:pointer}
+#etf .fund span{font-weight:620}
+#etf .fund small{font-size:11px;display:block;font-weight:450}
+#etf .fund.priced{color:var(--accent)}
+#etfCompare{scroll-margin-top:95px}
+#etfCompare .feeLine{width:100%;height:6px;background:var(--shade);border-radius:3px;overflow:hidden}
+#etfCompare .feeLine i{display:block;height:100%;border-radius:3px;background:var(--accent)}
+#etfCompare .fee{font-size:13px;display:grid;grid-template-columns:minmax(165px,1fr) 2fr 52px;align-items:center;gap:14px;padding:7px 0}
+#etf .fee strong{text-align:right}
+#etf .etfSplit{display:grid;grid-template-columns:1fr 1.35fr;gap:26px}
+#etf .etfEvidence>div{font-size:13px;padding:8px 0;border-bottom:1px solid var(--line)}
+#etf .etfEvidence p{margin:3px 0}
+#etf .etfEvidence span{margin-left:10px;color:var(--muted);font-size:12px}
+#etfBanner{color:var(--muted);background:linear-gradient(100deg,var(--highlight),var(--card));border:1px solid var(--line);padding:12px 18px;border-radius:10px;line-height:1.6;font-size:13px}
+#etfBanner strong{color:var(--ink);margin-right:12px}
+#etfSeries:empty{display:none}
+#etf .etfNumber{width:99px}
+#etf .etfNote{color:var(--gold)}
+@media (max-width:900px){#etf .etfSplit{grid-template-columns:minmax(0,1fr);gap:10px}}
+@media (max-width:620px){
+#etf .termCard{padding:14px}
+#etfCompare .fee{grid-template-columns:1.5fr 1fr 48px;gap:8px}
+#etf :is(th,td){padding:8px}
+#etf .fund{font-size:12px;gap:6px}
+#etf .fund span{white-space:normal;min-width:90px;max-width:120px}
+#etf .etfEvidence span{display:block;margin:4px 0}
+}

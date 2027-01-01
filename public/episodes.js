@@ -1,18 +1,19 @@
-import {phaseKeys,panels,segments,summary,growth,rankRun,sampleBand,checkedStudy} from './episode-math.js'
+import {phaseKeys,panels,segments,summary,growth,rankRun,checkedStudy} from './episode-math.js'
+import {sampleBand} from './analysis-v6.js'
 import {loadHistory} from './price-cache.js'
 import {kalmanSeries} from './kalman.js'
 import {phases} from './style-math.js'
 import {readResearch} from './rotation-store.js'
 import {readWeights} from './quant-stats.js'
 import {plot,percent,safe,signed,tone,buttons} from './terminal-chart.js'
-const fmt=(v,k)=>!Number.isFinite(v)?'<small>N/A</small>':k==='n'?String(v):['beat','hit'].includes(k)?(100*v).toFixed(1)+'%':['ir','sharpe'].includes(k)?signed(v):percent(v)+(['excess','sensitivity'].includes(k)?'p':'')
+const fmt=(v,k)=>!Number.isFinite(v)?'<small>N/A</small>':['n','episodes'].includes(k)?String(v):['beat','hit'].includes(k)?(100*v).toFixed(1)+'%':['ir','sharpe'].includes(k)?signed(v):percent(v)+(['excess','sensitivity'].includes(k)?'p':'')
 const color=k=>'var(--phase-'+k.toLowerCase()+')'
 const phase=k=>'<span class="epPhase" style="color:'+color(k)+'">'+phases[k]+'</span>'
 const cell=(v,k,title='')=>'<span title="'+safe(title)+'" class="epCell '+tone(v)+'" style="background:color-mix(in srgb,currentColor '+Math.min(22,Math.abs(v||0)*(['sharpe','ir'].includes(k)?6:360))+'%,transparent)">'+fmt(v,k)+'</span>'
 const table=(name,h,b)=>'<div class="epScroll"><table aria-label="'+safe(name)+'"><thead><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+b.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
 const select=(key,list,pick,label)=>'<label>'+label+'<select data-ep="'+key+'">'+list.map(([k,v])=>'<option value="'+safe(k)+'" '+(k===pick?'selected':'')+'>'+safe(v)+'</option>').join('')+'</select></label>'
 const section=(name,title,subtitle,html)=>'<section id="'+name+'" class="termCard"><div class="epHead"><h2>'+title+'</h2><span>'+subtitle+'</span></div>'+html+'</section>'
-const stats={both:'절대 · 초과',mean:'월평균 절대',excess:'월평균 초과',sharpe:'샤프',ir:'IR',worst:'최악 MDD',avgDD:'평균 MDD',hit:'상승 확률',beat:'초과 달성률',se:'표준오차',sensitivity:'국면 민감도',n:'표본 수'}
+const stats={both:'절대 · 초과',mean:'월평균 절대',excess:'월평균 초과',sharpe:'샤프',ir:'IR',worst:'최악 MDD',avgDD:'평균 MDD',hit:'상승 확률',beat:'초과 달성률',sd:'표준편차',se:'표준오차',episodes:'발생 구간 수',sensitivity:'국면 민감도',n:'표본 수'}
 const benchKeys=['excess','ir','beat']
 const anchor=(r,txt)=>'<button data-period="'+r.start+'" title="해당 구간 보기">'+txt+'</button>'
 const monthName=m=>m.replace('-','.')
@@ -36,7 +37,7 @@ const note=s=>'<p class="epNote">'+s+'</p>'
 const valid=Number.isFinite
 const formatBand=n=>'<span class="epBand '+(n<12?'epShort':'')+'">'+n+'개월 · '+sampleBand(n)+'</span>'
 const displayCount=(o,k)=>benchKeys.includes(k)?o.nExcess:k==='sharpe'?o.nSharpe:o.n
-function matrix(g,all,bench,rf,metric,latest,bmName){
+function matrix(g,all,bench,rf,metric,latest,bmName,by){
   const groups=phaseKeys.map(k=>[k,all.filter(r=>r.regime===k)]).filter(x=>x[1].length)
   const spread=g.list[0].spread
   const head='<div class="epHead"><h3>'+safe(g.name)+'</h3><small>'+safe(g.label)+'</small></div>'
@@ -54,20 +55,23 @@ function matrix(g,all,bench,rf,metric,latest,bmName){
   const rows=ranked.filter(o=>Object.values(o.b).some(x=>valid(val(x))))
   if(!rows.length)return head+note((key==='sharpe'&&!spread&&!rf.size?'같은 월의 무위험수익률이 필요합니다.':'선택 지표의 유효 표본이 부족합니다.')+' 표본 수에서 공통 관측월을 확인하세요.')
   rows.sort((a,b)=>(val(b.b[latest])??-Infinity)-(val(a.b[latest])??-Infinity))
+  const combined=metric==='both'&&!spread
   const hdr=groups.map(([k])=>{
     const counts=rows.map(o=>displayCount(o.b[k],key)),lo=Math.min(...counts),hi=Math.max(...counts)
     return phase(k)+'<br>'+(lo===hi?formatBand(lo):'<span class="epBand">'+lo+'~'+hi+'개월 · 셀별 표본</span>')
   })
-  const combined=metric==='both'&&!spread
   const title=combined?'절대 · '+bmName+' 대비':stats[key]
-  return head+table(g.name,[title,...hdr],rows.map(({a,b})=>[safe(a.name),...groups.map(([k])=>{
+  const sortKey=combined&&by==='excess'?'excess':key
+  const header=hdr.map((h,j)=>'<th scope="col" data-sort-label="'+phases[groups[j][0]]+'">'+h+'</th>').join('')
+  return head+'<div class="epScroll"><table data-phase-grid data-sortable aria-label="'+safe(g.name+' · '+stats[sortKey])+'"><thead><tr><th data-fixed>'+safe(title)+'</th>'+header+'</tr></thead><tbody>'+rows.map(({a,b})=>'<tr><td>'+safe(a.name)+'</td>'+groups.map(([k])=>{
     const o=b[k],m=displayCount(o,key)
-    const tip=m+'개월 · '+sampleBand(m)+' · MDD 유효 구간 '+o.paths+'개 · 표준오차 '+(valid(o.se)?percent(o.se):'N/A')
+    const td=html=>'<td data-value="'+(valid(o[sortKey])?o[sortKey]:'')+'">'+html+'</td>'
+    const tip=o.episodes+'구간 · '+m+'개월 · '+sampleBand(m)+' · MDD 유효 구간 '+o.paths+'개 · 표준오차 '+(valid(o.se)?percent(o.se):'N/A')
     const warn=rows.some(r=>displayCount(r.b[k],key)!==m)?'<br>'+formatBand(m):''
-    if(key==='n')return String(m)+warn
+    if(key==='n')return td(String(m)+warn)
     const alt=combined?'<span class="epRelative">'+fmt(o.excess,'excess')+(o.nExcess!==m?' ('+o.nExcess+'개월)':'')+'</span>':''
-    return cell(val(o),key,tip)+alt+warn
-  })]))+(key==='sensitivity'?note('민감도는 각 국면 월평균에서 같은 대상의 전체 분석 기간 월평균을 차감한 값입니다.'):key==='se'?note('월수익률 표본 표준편차를 표본 수의 제곱근으로 나눈 값입니다. 자기상관을 보정하지 않았습니다.'):'')
+    return td(cell(val(o),key,tip)+alt+warn)
+  }).join('')+'</tr>').join('')+'</tbody></table></div>'+(key==='sensitivity'?note('민감도는 각 국면 월평균에서 같은 대상의 전체 분석 기간 월평균을 차감한 값입니다.'):key==='se'?note('월수익률 표본 표준편차를 표본 수의 제곱근으로 나눈 값입니다. 자기상관을 보정하지 않았습니다.'):'')
 }
 const svgText=(x,y,v,anchor='middle',c='var(--muted)')=>'<text x="'+x+'" y="'+y+'" fill="'+c+'" text-anchor="'+anchor+'">'+safe(v)+'</text>'
 const graph=(id,title,svg,info)=>'<div class="epGraphic"><div class="epHead"><h3>'+title+'</h3><button data-export-ep="'+id+'" aria-label="'+title+' SVG 저장">SVG ↓</button></div>'+
@@ -148,13 +152,13 @@ const detailTable=(run,g,b,rf,order)=>{
   const ordered=[...ranked].sort((x,y)=>((y[order]??y.total)-(x[order]??x.total)))
   const rank=(a,key)=>ranked.filter(x=>valid(x[key])&&x[key]>a[key]+1e-12).length+1
   const fmtRank=(a,key)=>Number.isFinite(a[key])?rank(a,key)+'위 · '+fmt(a[key],key==='activeTotal'?'excess':'total'):'N/A'
-  return '<h3>'+g.name+'</h3>'+table(g.name+' 구간별 순위',['대상','누적 순위',...spread?[]:['누적 초과 순위'],'월평균','샤프',...spread?[]:['IR'],'MDD','월수'],ordered.map(a=>[safe(a.name),fmtRank(a,'total'),...spread?[]:[fmtRank(a,'activeTotal')],fmt(a.mean),fmt(a.sharpe,'sharpe'),...spread?[]:[fmt(a.ir,'ir')],fmt(a.worst),a.n]))
+  return '<h3>'+g.name+'</h3>'+table(g.name+' 구간별 순위',['대상','누적 순위',...spread?[]:['누적 초과 순위'],'월평균',...spread?[]:['월평균 초과'],'샤프',...spread?[]:['IR'],'MDD','월수'],ordered.map(a=>[safe(a.name),fmtRank(a,'total'),...spread?[]:[fmtRank(a,'activeTotal')],fmt(a.mean),...spread?[]:[fmt(a.excess,'excess')],fmt(a.sharpe,'sharpe'),...spread?[]:[fmt(a.ir,'ir')],fmt(a.worst),a.n]))
 }
 const memo=new WeakMap()
 const local=()=>Promise.all([readResearch(['indices','dg','portfolio']).catch(()=>({})),readWeights().catch(()=>({}))])
 export function renderHistory(root,data,raw){
   if(!root||!raw?.length)return
-  const state=memo.get(root)??{model:'raw',w:'ew',metric:'both',asset:'',group:'study',factor:'studyPairs',bench:'kospi',order:'total',from:'',to:'',focus:'',period:''}
+  const state=memo.get(root)??{model:'kalman',by:'mean',w:'ew',metric:'both',asset:'',group:'study',factor:'studyPairs',bench:'kospi',order:'total',from:'',to:'',focus:'',period:''}
   memo.set(root,state)
   const version=Symbol()
   state.version=version
@@ -175,7 +179,7 @@ export function renderHistory(root,data,raw){
       list.find(x=>!['style','legs','official','study','studyPairs'].includes(x.id)&&x.list.some(a=>rows.some(r=>r.regime&&a.values.has(r.month))))||list[0]
     const group=pick(styles,'group'),factor=pick(factors,'factor')
     const range=[[ '', '전체' ],...history.map(x=>[x.month,monthName(x.month)])]
-    const filters='<div class="epForm">'+select('model',[['raw','한국 원지수 · 기준'],['kalman','한국 칼만 · 연구']],state.model,'국면')+select('from',range,state.from,'시작월')+select('to',range,state.to,'종료월')+select('bench',bm.map(x=>[x.id,x.name]),state.bench,'벤치마크')+select('w',[['vw','시가총액가중'],['ew','동일가중']],state.w,'구성군·팩터')+'</div>'
+    const filters='<div class="epForm">'+select('model',[['raw','한국 원지수 · 비교'],['kalman','한국 칼만 · 기본']],state.model,'국면')+select('from',range,state.from,'시작월')+select('to',range,state.to,'종료월')+select('bench',bm.map(x=>[x.id,x.name]),state.bench,'벤치마크')+select('w',[['vw','시가총액가중'],['ew','동일가중']],state.w,'구성군·팩터')+'</div>'
     if(!last||!group||!benchmark){root.innerHTML=section('history','한국 국면 연표','사후 분석',filters+'<p>분류된 공통월이 있는 기간을 선택하세요.</p>');return}
     const key=state.focus||last.regime
     const periods=runs.filter(g=>g.regime===key).reverse()
@@ -193,9 +197,10 @@ export function renderHistory(root,data,raw){
     const body='<div class="epForm">'+selected+'</div>'+
       (warning||pending||registry?note(warning+market+pending+registry):'')+
       buttons('stat',Object.entries(stats),state.metric)+
-      matrix(group,runs,b,rf,state.metric,last.regime,benchmark.name)+
+      (state.metric==='both'?'<div class="epForm">'+select('by',[['mean','절대수익률'],['excess','초과수익률']],state.by,'국면 열 정렬')+'<small>열을 누르면 내림차순 → 오름차순 → 기본순 · 롱숏은 스프레드 기준</small></div>':'')+
+      matrix(group,runs,b,rf,state.metric,last.regime,benchmark.name,state.by)+
       (factor?matrix(factor,runs,b,rf,state.metric,last.regime,benchmark.name):note('월별 롱숏 표본이 없습니다.'))+
-      note('같은 달의 확정 자료를 연결한 사후 분석입니다. '+benchmark.name+' 대비 월간 차이를 사용하며 표본 수는 통계적 유의성을 보장하지 않습니다.')+
+      note('12개월 미만은 표본 부족, 12~35개월은 제한적 연구입니다. 발생 구간은 관측월이 있는 연속 국면 단위로 셉니다. 같은 달의 확정 자료를 연결한 사후 분석입니다. '+benchmark.name+' 대비 월간 차이를 사용하며 표본 수는 통계적 유의성을 보장하지 않습니다.')+
       note('샤프는 같은 월의 '+(rf.size?'기기 보관 RF를 차감합니다.':'RF가 없어 매수 전략에 표시하지 않습니다.')+' 롱숏은 0을 기준으로 합니다. 샤프와 IR은 월평균을 표본 표준편차로 나눈 뒤 √12를 곱합니다. MDD는 2개월 이상 연속 구간 기준입니다. <a href="/methodology.html#metrics">산출 기준과 한계 ↗</a>')+
       compareSeries([group,factor],state,runs,b,rf,benchmark.name)
     let breakdown=buttons('phase',phaseKeys.map(k=>[k,phases[k]]),key),plotData=null

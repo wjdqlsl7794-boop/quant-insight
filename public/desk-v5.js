@@ -6,10 +6,13 @@ import {buildTape} from './stock-engine.js'
 import {loadHistory,loadPrices} from './price-cache.js'
 import {riskBundle} from './risk-snapshot.js'
 import {validRisk} from './risk-v5.js'
-import {screenV5,screenFactors} from './screen-v5.js'
+import {screenV6,factorsV6 as screenFactors,definitionsV6 as definitions,financialV6,singleV6} from './screen-v6.js'
+import {etfsFor} from './etf-v6.js'
+import {indexFamily} from './index-v6.js'
+import {replay} from './replay-engine-v5.js'
 import {sectorReport,sectorCredit} from './sector-engine.js'
 import {readRoute,saveRoute,routeLink} from './route-v5.js'
-import {definitions,financialCredit} from './definitions-v5.js'
+import {financialCredit} from './definitions-v5.js'
 import {confirmation,terms} from './confirmation-v5.js'
 import {safe,percent,signed,tone} from './terminal-chart.js'
 const home=!!document.querySelector('#overviewDesk')
@@ -31,14 +34,14 @@ function factorFormula(k,count,date){
  return `<details class="d5formula"><summary>${name(k)} 산식 확인</summary><p>${d.en} · ${d.meaning}<br>${d.formula} · ${d.window} · ${d.direction}<br>${d.rule} · ${date} 신호 · 적격 ${count}종목<br>${d.source}　<a href="/methodology.html#dictionary">전체 방법론 ↗</a></p></details>`
 }
 function hero(kr,now,rows){
- const k=kalmanSeries(kr).at(-1),us=source.macro.us?.series.at(-1)
+ const k=koreaModel(source.macro).series.at(-1),us=source.macro.us?.series.at(-1)
  const last=kr.at(-2),ok=rows.filter(r=>r.grade==='과거 우수 · 현재 우수')
  const bars=kr.slice(-18).map(x=>`<i class="${x.regime}" style="height:${Math.max(3,Math.abs(x.level)*30)}%;${x.level<0?'top':'bottom'}:50%" title="${x.month} · ${phases[x.regime]||'경계'} · ${signed(x.level)}"></i>`).join('')
  const good=rows.filter(s=>s.past.nExcess>=minN&&s.past.excess>threshold)
  const msg=ok.length?ok.map(s=>name(s.factor)).join(' · ')+'에서 과거와 현재 초과성과가 모두 양수입니다.':(good.length?'과거 기준을 통과한 '+good.map(s=>name(s.factor)).join(' · ')+'의 최근 1개월 성과를 확인하세요.':'과거와 현재 기준을 함께 통과한 스타일이 없습니다.')
- return `<section class="d5hero"><div><small>KOREA　/　${now.month} 관측</small><div class="d5level"><strong class="${now.regime}">${phases[now.regime]||'경계'}</strong><span>${episodes(kr).duration}개월째　·　${last?.regime===now.regime?'유지':(phases[last?.regime]||'경계')+'에서 전환'}</span></div>
+ return `<section class="d5hero"><div><small>한국 칼만　/　${now.month} 관측</small><div class="d5level"><strong class="${now.regime}">${phases[now.regime]||'경계'}</strong><span>${episodes(kr).duration}개월째　·　${last?.regime===now.regime?'유지':(phases[last?.regime]||'경계')+'에서 전환'}</span></div>
  <div class="d5sub">수준 <b>${signed(now.level,3)}</b>　전월차 <b>${signed(now.delta,3)}</b></div></div>
- <div><small>최근 18개월　/　한국 원지수</small><div class="d5bars">${bars}</div><div class="d5sub">칼만 연구　${phases[k.regime]||'경계'}　·　미국 참고　${phases[us?.regime]||'판정 보류'} ${us?.month||''}</div></div>
+ <div><small>최근 18개월　/　칼만 지수</small><div class="d5bars">${bars}</div><div class="d5sub">원지수 ${signed(k.level,3)} · ${phases[k.regime]||'경계'}　·　미국 참고　${phases[us?.regime]||'판정 보류'} ${us?.month||''}</div></div>
  <div><small>STYLE CONFIRMATION　/　${sample.date}</small><h2>${ok.length}개 일치 <span> / ${rows.length}개 스타일</span></h2><p>${msg}</p><a href="/regime.html#performance">국면별 상세 분석 →</a></div></section>`
 }
 function scatter(rows,xKey,yKey){
@@ -59,10 +62,14 @@ function rankBars(rows){
 }
 function matrix(rows,now){
  const wide=!home
- const th=['스타일','과거 순위','월평균 초과','초과 승률','관측 월','1W 초과','1M 초과','3M 초과','1M 순위','주간 변화','판정']
- const body=rows.map(r=>`<tr data-id="${r.factor}" class="${selected===r.factor?'d5active':''}"><td>${styleButton(r.factor)}</td>${metric(r.pastRank,String)}${metric(r.past.excess)}${metric(r.past.beat,v=>percent(v,1))}<td>${r.past.nExcess}</td>${['1W','1M','3M'].map(t=>metric(r.active[t])).join('')}${metric(r.rank,String)}${metric(r.shift,v=>signed(v,0))}<td><span class="d5state ${r.grade==='판단 보류'?'pending':''}">${r.grade}</span></td></tr>`).join('')
+ const match=r=>{
+   const etf=etfsFor(r.factor)[0],params={factor:r.factor,sector:'ALL',date:sample.date,scope:'market'}
+   return '<td><a href="'+href('/sectors.html',params)+'">노출 비교 ↗</a></td><td>'+(etf?'<a href="'+href('/etf.html',params)+'">'+safe(etf.name)+'</a>':'연관 상품 미확인')+'</td>'
+ }
+ const th=['스타일','과거 순위','월평균 초과','과거 IR','초과 승률','관측 월','1W 초과','1M 초과','3M 초과','1M 순위','주간 변화','판정','섹터','관련 ETF']
+ const body=rows.map(r=>`<tr data-id="${r.factor}" class="${selected===r.factor?'d5active':''}"><td>${styleButton(r.factor)}</td>${metric(r.pastRank,String)}${metric(r.past.excess)}${metric(r.past.ir,scalar)}${metric(r.past.beat,v=>percent(v,1))}<td>${r.past.nExcess}</td>${['1W','1M','3M'].map(t=>metric(r.active[t])).join('')}${metric(r.rank,String)}${metric(r.shift,v=>signed(v,0))}<td><span class="d5state ${r.grade==='판단 보류'?'pending':''}">${r.grade}</span></td>${match(r)}</tr>`).join('')
  const expanded=table('d5Returns',['스타일',...terms,'월평균','표준오차','IR','최악 구간 MDD'],rows.map(r=>`<tr><td>${styleButton(r.factor)}</td>${terms.map(t=>metric(r.recent[t])).join('')}${metric(r.past.mean)}${metric(r.past.se)}${metric(r.past.ir,scalar)}${metric(r.past.worst)}</tr>`).join(''))
- return `<section class="d5panel">${heading('01　STYLE CONFIRMATION',phases[now.regime]+' 국면의 과거 성과와 현재 순위',`<div class="d5filters"><label>최소 표본 <select data-select="n">${[6,12,18,24].map(i=>'<option value="'+i+'" '+(i===minN?'selected':'')+'>'+i+'개월</option>').join('')}</select></label><label>초과 기준 <select data-select="limit">${[0,.005,.01].map(i=>'<option value="'+i+'" '+(i===threshold?'selected':'')+'>'+100*i+'%p</option>').join('')}</select></label></div>`)}
+ return `<section class="d5panel">${heading('01　STYLE CONFIRMATION','한국 칼만 · '+phases[now.regime]+' 국면의 과거 성과와 현재 순위',`<div class="d5filters"><label>최소 표본 <select data-select="n">${[6,12,18,24].map(i=>'<option value="'+i+'" '+(i===minN?'selected':'')+'>'+i+'개월</option>').join('')}</select></label><label>초과 기준 <select data-select="limit">${[0,.005,.01].map(i=>'<option value="'+i+'" '+(i===threshold?'selected':'')+'>'+100*i+'%p</option>').join('')}</select></label></div>`)}
  ${table('d5Confirmation',th,body)}
  <div class="d5foot">${hint()}<a href="/styles.html#confirmation">절대수익률 · 위험 분석 ↗</a></div>
  <details ${wide?'open':''}><summary>기간별 절대수익률과 국면 내 위험</summary>${expanded}
@@ -75,55 +82,80 @@ function matrix(rows,now){
 let spreadCache
 function spreads(params,i,sectors){
  if(home)return ''
- const key=JSON.stringify([params.date,params.market,params.w,params.sector,params.size,params.type,params.weights,params.minCap,params.minValue,params.maxCap,params.maxValue,params.minRatio])
+ const key=JSON.stringify([params.date,params.scope,params.market,params.w,params.sector,params.size,params.type,params.weights,params.minCap,params.minValue,params.maxCap,params.maxValue,params.minRatio])
  if(key===spreadCache?.key)return spreadCache.html
- const listing=screenFactors.map(factor=>{
-   const d=screenV5(tape,{...params,factor,cut:'base',i,sectors,financials})
+ const listing=screenFactors.filter(k=>k!=='weak').map(factor=>{
+   const d=screenV6(tape,{...params,factor,cut:'base',i,sectors,financials})
    const info=definitions[factor]
    const url=href('/stocks.html#v5-stock',{...params,cut:'base',factor})
-   const pair=factor==='weak'?definitions.reversal.name:info.name
+   const pair=info.name
    return `<tr data-id="${factor}"><td><a href="${url}">${pair} ↗</a></td>
-     <td>${d.eligible}</td><td>${d.long.rows.length}</td>${metric(d.long.impact)}${metric(n(d.short.impact)?-d.short.impact:null)}${metric(d.spread)}
+     <td>${d.eligible}</td><td>${d.long.rows.length} / ${d.short.rows.length}</td>${metric(d.long.impact)}${metric(n(d.short.impact)?-d.short.impact:null)}${metric(d.short.impact)}${metric(d.spread)}
      <td>${factorFormula(factor,d.eligible,d.signal)}</td></tr>`
  }).join('')
  const html=`<section class="d5panel" id="spreads">${heading('FACTOR BOOK　/　'+params.date,'전일 선별한 매수군과 매도군',params.w==='ew'?'동일가중':'시총가중')}
- <p class="d5fine">${safe(params.market||'ALL')} · ${safe(params.sector)} · 선택한 적격 조건으로 상하위 20%를 각각 100% 구성합니다. 매도군은 보유 수익률이고 롱숏은 매수군에서 매도군을 뺀 값입니다. 약세를 매수하고 강세를 매도하면 단기 반전입니다.</p>
- ${table('d5Spread',['자체 팩터','적격 종목','편측 수','매수군 1D','매도군 1D','롱숏 1D','정의 및 출처'],listing)}
+ <p class="d5fine">${safe(params.market||'ALL')} · ${safe(params.sector)} · ${params.scope==='market'&&params.sector!=='ALL'?'업종 필터 전 시장 전체 바스켓 · ':''}선택한 적격 조건으로 상하위 20%를 각각 100% 구성합니다. Q5 매도는 보유 성과의 반대 부호입니다. 롱숏은 Q1 매수와 Q5 매도의 합입니다. 약세를 매수하고 강세를 매도하면 단기 반전입니다.</p>
+ ${table('d5Spread',['자체 팩터','적격 종목','Q1 / Q5 수','Q1 매수','Q5 매수','Q5 매도','롱숏 1D','정의 및 출처'],listing)}
  <p class="d5fine">${financials?'':'정정공시 조회 지연으로 재무 기반 선별을 보류합니다. '}실제 공매도 가능 여부 미확인 · 배당·대차료·비용 제외 · 신호 표본 부족 또는 종가 누락 시 N/A · 공식 FF 팩터와 별도 산출</p></section>`
  spreadCache={key,html}
  return html
 }
 
+const replayCache=new Map()
+function nextResearch(p,screen,r,now){
+ const products=etfsFor(p.factor,p.sector)
+ const summary=products.map(x=>safe(x.name)+' <small>'+x.code+'</small>').join('　')||'검증된 매핑 없음'
+ const id=indexFamily.find(x=>x.factor===p.factor&&x.group!=='규모 × 스타일')?.id
+ const indexLink=id?'<a href="/indices.html?factor='+id+'&w='+p.w+'">QP 지수와 비교 ↗</a>':'<a href="/indices.html">독자 지수 목록 ↗</a>'
+ const leader=r.rows.filter(x=>n(x.day)).sort((a,b)=>b.day-a.day)[0]
+ const m=source.market.metrics
+ const key=JSON.stringify(p)
+ if(!replayCache.has(key)){
+  let check
+  try{
+    const sim=replay(tape,{...p,financials},{days:5})
+    check='5일 순수익 '+pn(sim.summary.total)+' · MDD '+pn(sim.summary.mdd)+' · '+(sim.single?'매수 전용':'매수·매도 각 100%')
+  }catch(err){check='보류 · '+safe(err.message)}
+  if(replayCache.size>20)replayCache.clear()
+  replayCache.set(key,check)
+ }
+ const brief=home&&leader?'<p class="d5fine"><b>종가 점검 · 규칙 기반</b>　'+r.date+' 상승 비중 '+percent(m.breadth,1)+' · 상위 10개 제외 '+percent(m.exTop10)+' · 업종 1위 '+safe(leader.sector)+' '+percent(leader.day)+'　/　월간 칼만 '+now.month+' · 일별 국면 미확정</p>':''
+ return '<div class="d5pair"><section class="d5panel">'+heading('04　ETF MAPPING','관련 상품','<a href="'+href('/etf.html',p)+'">ETF 비교 ↗</a>')+
+  '<p>'+summary+'</p><p class="d5fine">운용사 문서상 스타일 또는 업종 연관 상품 · QP 구성과 차이 있음</p></section><section class="d5panel">'+
+  heading('05　STRATEGY CHECK','동일 조건 재현',indexLink)+'<p>'+replayCache.get(key)+'</p><p class="d5fine">다음 종가 체결 · 매일 재선정 · 편도 5bp + 슬리피지 2bp · 연 대차료 3% · 연구용</p></section></div>'+brief
+}
 function links(now){
  const d=definitions[selected]
  if(!tape)return '<section class="d5panel"><p class="d5fine">'+(fail||'동일 거래일의 업종과 종목을 대조하고 있습니다.')+'</p></section>'
  const i=tape.findIndex(t=>t.date===sample.date)
  if(i<1||tape.at(-1).date!==sample.date||source.market.asOf!==sample.date)return '<p class="d5fine">공급원 기준일이 달라 업종·종목 연결을 보류합니다.</p>'
  const options={...route,sector:'ALL',w:route.w||'vw',factor:selected,date:sample.date,regime:now.regime,cut:route.cut||'base'}
- const r=sectorReport(tape,{...options,i,financials,fields:[selected]})
+ const r=sectorReport(tape,{...options,screen:screenV6,factorList:screenFactors,i,financials,fields:[selected]})
  const rows=r.rows.filter(x=>n(x.exposure[selected]?.z)).sort((a,b)=>b.exposure[selected].z-a.exposure[selected].z)
- const chosen=rows.find(x=>x.sector===route.sector)
+ const chosen=r.rows.find(x=>x.sector===route.sector)
+ if(route.sector&&route.sector!=='ALL'&&!chosen)return '<p class="d5fine">선택 업종의 해당 일자 분류가 없습니다. <button data-industry="ALL">업종 해제</button></p>'
  const key=chosen?.sector||'ALL'
- const params={...options,sector:key}
- if(!financials&&['growth','quality','investment','strength','value','composite'].includes(selected))return '<p class="d5fine">정정공시 대조 지연 · 재무 지표를 사용하는 업종과 종목 연결을 보류합니다.</p>'+spreads(params,i,r.sectors)
- const screen=screenV5(tape,{...params,i,financials,sectors:r.sectors})
- const stocks=side=>screen[side].rows.slice(0,10).map(x=>`<li><span>${safe(x.name)}</span><b>${signed(x.score,2)}</b></li>`).join('')||'<li>바스켓 구성 표본 부족</li>'
+ const params={...options,scope:key==='ALL'?'market':route.scope||'sector',sector:key}
+ if(!financials&&financialV6(selected))return '<p class="d5fine">정정공시 대조 지연 · 재무 지표를 사용하는 업종과 종목 연결을 보류합니다.</p>'+spreads(params,i,r.sectors)
+ const screen=screenV6(tape,{...params,i,financials,sectors:r.sectors})
+ const method={top10:'매수·매도 각 10개 전략',long10:'매수 10개 전략',long20:'상위 20% 중 대표 10개',quintiles:'Q1·Q5 중 대표 10개',all:'전체 적격군 중 대표 10개',top20:'상위 20개 중 대표 10개',top30:'상위 30개 중 대표 10개',top50:'상위 50개 중 대표 10개',bottom10:'하위 10개 매수',bottom20:'하위 20개 중 대표 10개'}
+ const stocks=side=>screen[side].visible.slice(0,10).map(x=>`<li><span>${safe(x.name)}</span><b>${signed(x.score,2)}</b></li>`).join('')||'<li>바스켓 구성 표본 부족</li>'
  const top=rows.slice(0,5).concat(chosen&&!rows.slice(0,5).includes(chosen)?[chosen]:[])
  return `<div class="d5pair">
  <section class="d5panel">${heading('02　SECTOR EXPOSURE',name(selected)+' 노출 상위 업종','<a href="'+href('/sectors.html',params)+'">전체 업종 ↗</a>')}
  <div class="d5filters"><select aria-label="스타일 변경" data-select="factor">${screenFactors.map(f=>'<option value="'+f+'" '+(f===selected?'selected':'')+'>'+name(f)+'</option>').join('')}</select><select aria-label="업종 가중" data-select="weight"><option value="vw">시총가중</option><option value="ew" ${options.w==='ew'?'selected':''}>동일가중</option></select><button data-industry="ALL">업종 해제</button></div>
  ${top.length?table('d5Sectors',['섹터','노출 Z','1M 초과','기여도','유효 종목'],top.map(x=>`<tr class="${key===x.sector?'d5active':''}"><td><button class="d5name" data-industry="${safe(x.sector)}">${safe(x.sector)}</button></td>${metric(x.exposure[selected].z,v=>signed(v,2))}${metric(x.excessMonth)}${metric(x.impact,v=>signed(1e4*v,1)+'bp')}<td>${x.exposure[selected].n}</td></tr>`).join('')):'<p class="d5fine">노출 검증에 필요한 종목 수가 부족합니다.</p>'}
- <p class="d5fine">시장 전체 기준 Z · 전일 비중 · 기여도 1일 · 업종을 선택하면 오른쪽 후보가 바뀝니다.</p></section>
+ <p class="d5fine">시장 전체 기준 Z · 전일 비중 · 기여도 1일 · 업종을 선택하면 해당 업종 안에서 재선정합니다.</p></section>
  <section class="d5panel">${heading('03　STOCK SELECTION',(key==='ALL'?'전체 업종':safe(key))+' · '+d.name,'<a href="'+href('/stocks.html#v5-stock',params)+'">종목 상세 ↗</a>')}
- <div class="d5sides"><div><h3>LONG　${screen.long.rows.length}개</h3><ol>${stocks('long')}</ol></div><div><h3>SHORT　${screen.short.rows.length}개</h3><ol>${options.cut.startsWith('long')?'매수 전용':stocks('short')}</ol></div></div>
+ <div class="d5sides"><div><h3>LONG　${screen.long.visible.length}개</h3><ol>${stocks('long')}</ol></div><div><h3>SHORT　${screen.short.visible.length}개</h3><ol>${singleV6(options.cut)?'매수 전용':stocks('short')}</ol></div></div>
  ${factorFormula(selected,screen.eligible,r.signal)}
- <div class="d5foot"><span>${({top10:'매수·매도 각 10개 전략',long10:'매수 10개 전략',long20:'상위 20% 중 대표 10개',quintiles:'Q1·Q5 중 대표 10개'})[options.cut]||'상하위 20% 중 대표 10개'} · 선호 Z</span><a href="${href('/backtest.html',params)}">조건으로 전략 검증 →</a></div></section></div>
- <p class="d5fine">${r.date} 종가 · 업종과 종목은 전일 적격군으로 재선정합니다. 월별 고정군과 일별 스크리닝의 모집단이 다릅니다. 매도는 연구용입니다. ${sectorCredit} · ${financialCredit}</p>${spreads(params,i,r.sectors)}`
+ <div class="d5foot"><span>${params.scope==='market'&&key!=='ALL'?'시장 분위·비중 유지 · 업종만 표시 / ':''}${method[options.cut]||'상하위 20% 중 대표 10개'} · 선호 Z</span><a href="${href('/backtest.html',params)}">조건으로 전략 검증 →</a></div></section></div>
+ ${nextResearch(params,screen,r,now)}<p class="d5fine">${r.date} 종가 · 업종과 종목은 전일 적격군으로 재선정합니다. 월별 고정군과 일별 스크리닝의 모집단이 다릅니다. 매도는 연구용입니다. ${sectorCredit} · ${financialCredit}</p>${spreads(params,i,r.sectors)}`
 }
 function paint(){
  if(!root||!root.isConnected)return
  if(!home)root.hidden=!!location.hash&&!['#public','#confirmation','#valuation','#spreads'].includes(location.hash)
- const kr=koreaModel(source.macro)?.series
+ const kr=kalmanSeries(koreaModel(source.macro)?.series||[])
  if(!kr?.length||root.hidden)return
  const now=kr.at(-1)
  if(!phases[now.regime]){root.textContent='한국 경기국면 미분류 · 연결 분석 보류';return}
@@ -136,7 +168,7 @@ if(root&&!location.pathname.startsWith('/admin')){
   const el=e.target.closest('[data-feature],[data-industry]')
   if(!el)return
   if(el.dataset.feature)selected=el.dataset.feature
-  route=saveRoute({factor:selected,sector:el.dataset.industry||'ALL',date:sample.date})
+  route=saveRoute({factor:selected,sector:el.dataset.industry||'ALL',scope:el.dataset.industry&&el.dataset.industry!=='ALL'?'sector':'market',date:sample.date})
   paint()
  })
  root.addEventListener('change',e=>{

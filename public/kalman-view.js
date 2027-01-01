@@ -148,7 +148,7 @@ function transitionTable(rows,title){
 function checks(d,revisions){
   const rows=[d.baseline,d.state],study=d.study
   const frequencies=table('판정 빈도와 지속 기간',['구분',...Object.values(phases),'판정월','전환 횟수','연평균 전환','평균 지속'],rows.map((row,i)=>[
-    i?'칼만 · 연구':'원지수 · 기준',...Object.keys(phases).map(p=>row.counts[p]+'개월'),row.n+'개월',row.transitions+'회',fixed(row.perYear),fixed(row.average)
+    i?'칼만 · 기본':'원지수 · 비교',...Object.keys(phases).map(p=>row.counts[p]+'개월'),row.n+'개월',row.transitions+'회',fixed(row.perYear),fixed(row.average)
   ]))
   const sensitive=table('반감기와 국면 판정 민감도',['반감기','Q / R','칼만 이득','마지막 지수','국면','연평균 전환','평균 지속'],d.sensitivity.map(row=>[
     row.halfLife+'개월'+(row.halfLife===HALF_LIFE?' · 연구 기준':''),fixed(row.Q,4),fixed(row.gain,4),val(row.last.level),tag(row.last.regime),fixed(row.perYear),fixed(row.average)
@@ -174,7 +174,7 @@ function checks(d,revisions){
     '<h3>반감기별 민감도</h3>'+sensitive+note('한국 연구 모형은 반감기 2개월을 고정합니다. 첫 달, 결측 뒤 첫 달, 수준 또는 전월차가 0인 달은 국면을 부여하지 않습니다.')+
     '<h3>표본 외 전진 검증 · 다음 달 원지수 예측 오차</h3>'+scores+
     note('최신 개정 자료에서 한 달 앞 원지수의 평균제곱근오차(RMSE)와 평균절대오차(MAE)를 비교합니다. 작을수록 예측 오차가 적습니다. 초기 추정은 첫 24개월, 확장 추정은 직전 월까지 전체, 이동 추정은 직전 24개월 안의 23개 오차로 반감기를 선택합니다. 모두 신호일 이후의 자료를 제외합니다.')+
-    note('새 자료의 최초 공표 시점과 당시 원본을 확인할 수 없어 투자성과를 판단하지 않았습니다. 개정 시 해당 월부터 다시 계산합니다. 공표 당시 검증이 끝날 때까지 한국 원지수를 기준으로 유지합니다.')+revisionsTable+'</details>'
+    note('새 자료의 최초 공표 시점과 당시 원본을 확인할 수 없어 투자성과를 판단하지 않았습니다. 개정 시 해당 월부터 다시 계산합니다. V6의 기본 표시는 한국 칼만입니다. 초판 공표 이력과 운용 우위는 검증 중입니다.')+revisionsTable+'</details>'
 }
 
 export function renderKalman(element,rawRows,indexMonths,revisions=[]){
@@ -191,13 +191,13 @@ export function renderKalman(element,rawRows,indexMonths,revisions=[]){
   const root=document.createElement('div')
   root.className='kfDesk'
   element.append(root)
-  const state={mode:previous?.mode??'raw',span:previous?.span??0}
+  const state={mode:previous?.mode??'kalman',span:previous?.span??0}
   views.set(element,state)
   const $=s=>root.querySelector(s)
   const figure=(r,name,summary,ink)=>'<div><span style="--kfInk:var(--'+ink+')">'+name+'</span><strong>'+val(r.level)+'</strong>'+
     tag(r.regime)+(r.regime?' '+summary.duration+'개월째':'')+'<small>전월차 '+val(r.delta)+'</small></div>'
   root.innerHTML='<div class="kfColumns"><section class="termCard"><div class="termHead"><h2>한국 국면 · '+last.month+'</h2><div class="kfTools"><div data-kfperiod></div>'+save('history','국면 비교')+'</div></div>'+
-    '<div class="kfRead">'+figure(rawLast,'원지수 · 기준',d.baseline,'muted')+figure(last,'칼만 · 연구',d.state,'accent')+'</div>'+
+    '<div class="kfRead">'+figure(rawLast,'원지수 · 비교',d.baseline,'muted')+figure(last,'칼만 · 기본',d.state,'accent')+'</div>'+
     '<div class="kfHistory"></div><div class="kfReadout"></div>'+
     '<div class="kfKeys">'+Object.keys(phases).map(p=>'<span style="--kfInk:'+paint(p)+'">'+label(p)+'</span>').join('')+'<small>음영은 이동 경로의 선택 모형 기준</small></div></section>'+
     '<section class="termCard"><div class="termHead"><h2>국면 이동 경로</h2><div class="kfTools">'+buttons('kfmode',[['raw','원지수'],['kalman','칼만']],state.mode)+save('plane','이동 경로')+'</div></div>'+
@@ -262,7 +262,7 @@ export function renderKalman(element,rawRows,indexMonths,revisions=[]){
     if(kfsave){
       const svg=$('[data-kfplot='+kfsave+']')
       if(!svg)return
-      const name=state.mode==='kalman'?'칼만 · 연구':'원지수 · 기준'
+      const name=state.mode==='kalman'?'칼만 · 기본':'원지수 · 비교'
       const caption=kfsave==='history'?'원지수(회색)와 칼만(청록) · 음영 '+name:name+' · 최근 12개월 이동 경로'
       download(svg,chosen,caption)
     }else if(kfmode){

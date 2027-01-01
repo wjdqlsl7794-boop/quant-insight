@@ -198,3 +198,37 @@
 #stocks .stDiagnosis span:first-of-type{color:var(--muted)}
 #stocks .stDiagnosis button[data-quote]{color:var(--accent)}
 @media(max-width:690px){#stocks .stLookup{order:3;flex:1 0 100%}#stocks .stLookup input{max-width:none;flex:1}}
+
+/* V6 definition, ranked universe and display-mask details */
+#stocks .stFlow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-top:12px}
+#stocks .stFlow>div{background:var(--card);padding:12px;min-width:0}
+#stocks .stFlow span,#stocks .stFlow small{font-size:11px;color:var(--muted)}
+#stocks .stFlow span{display:block;margin-bottom:5px}
+#stocks .stFlow strong{font-size:18px;font-weight:640;letter-spacing:-.03em;color:var(--ink);margin-right:6px}
+#stocks .stFlow>div:last-child{background:var(--highlight)}
+#stocks .stFlow>div:last-child strong,#stocks .stMeasure summary{color:var(--accent)}
+#stocks .stMeasure,#stocks .stLegs{font-size:12px;color:var(--muted);display:flex;gap:8px 18px;align-items:start;flex-wrap:wrap;line-height:1.6;margin-top:10px}
+#stocks .stMeasure b,#stocks .stLegs>span{color:var(--ink)}
+#stocks .stMeasure summary{cursor:pointer}
+#stocks #stExcluded:not([open]){margin-left:auto}
+#stocks #stExcluded[open]{flex:1 0 100%;min-width:0}
+#stocks #stExcluded[open]>div{padding:12px;background:var(--shade);border-radius:7px;margin:6px 0}
+#stocks #stExcluded select{margin-left:10px;border:1px solid var(--edge);color:var(--ink);background:var(--card);max-width:70%;font-size:12px;padding:6px;border-radius:5px}
+#stocks .stExcludedRows{display:grid;max-height:240px;overflow:auto;scrollbar-width:thin;margin-top:7px}
+#stocks .stExcludedRows>div{display:grid;grid-template-columns:minmax(108px,24%) 1fr;gap:8px;border-top:1px solid var(--edge);padding:7px 0}
+#stocks .stExcludedRows b,#stocks .stShare b{font-weight:520;color:var(--ink)}
+#stocks .stLegs{padding:10px 0;border-block:1px solid var(--line);margin-top:14px}
+#stocks .stLegs span span{font-weight:650}
+#stocks .stShare{display:grid;grid-template-columns:110px 1fr 74px;gap:6px;align-items:center;font-size:12px;margin-block:9px}
+#stocks .stShare i{height:6px;background:var(--shade);border-radius:3px;overflow:hidden}
+#stocks .stShare em{display:block;height:100%}
+#stocks .stShare span{text-align:right}
+#stocks .stFilters label:nth-of-type(4){grid-column:span 2}
+@media(max-width:900px){#stocks .stFlow{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:580px){
+ #stocks .stFlow>div{padding:9px 6px}
+ #stocks .stFlow small{display:block}
+ #stocks .stFlow strong{font-size:16px}
+ #stocks .stMeasure,#stocks .stLegs{font-size:11px;gap:7px 12px}
+ #stockDetail .stValues{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

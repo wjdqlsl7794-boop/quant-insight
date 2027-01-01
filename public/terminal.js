@@ -19,6 +19,13 @@ function selected(){
   if(target&&nav.scrollWidth>nav.clientWidth)nav.scrollLeft=target.offsetLeft-nav.offsetLeft-nav.clientWidth/2+target.offsetWidth/2
 }
 if(nav){
+  for(const [page,after,label] of [['indices','styles','QP 지수'],['etf','stocks','ETF']]){
+    if(nav.querySelector('a[href="/'+page+'.html"]'))continue
+    const a=document.createElement('a')
+    a.href='/'+page+'.html';a.textContent=label
+    if(location.pathname===a.pathname)a.setAttribute('aria-current','page')
+    nav.querySelector('a[href="/'+after+'.html"]')?.after(a)
+  }
   const dialog=document.createElement('dialog')
   dialog.id='quickJump'
   dialog.setAttribute('aria-label','메뉴 빠른 이동')

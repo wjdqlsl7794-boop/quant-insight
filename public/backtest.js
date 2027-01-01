@@ -537,7 +537,8 @@ root.addEventListener('qp-reorder',event=>{
   if(!list)return
   event.preventDefault()
   const {i,desc}=event.detail
-  list.items=orderRows(list.items,i,desc,(row,k)=>String(row[k]??'').replace(/<[^>]*>/g,'').trim())
+  list.defaultOrder??=[...list.items]
+  list.items=desc===null?[...list.defaultOrder]:orderRows(list.items,i,desc,(row,k)=>String(row[k]??'').replace(/<[^>]*>/g,'').trim())
   list.start=0
   panel.querySelector('tbody').innerHTML=rowsHTML(list.items.slice(0,pageSize))
   panel.querySelector('span[aria-live]').textContent='1~'+pageSize+' / '+list.items.length

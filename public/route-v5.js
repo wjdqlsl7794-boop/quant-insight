@@ -1,8 +1,8 @@
 // Only research controls cross pages. Never persist holdings, names, credentials or account state.
 const key='quantport.v5.screen'
 const enums={market:['ALL','KOSPI','KOSDAQ'],size:['ALL','small','mid','large'],type:['common','preferred','reit'],
-  factor:['momentum','weak','midTrend','longTrend','lowVol','lowBeta','small','liquid','quality','growth','value','composite','strength','investment'],
-  cut:['base','top10','quintiles','long20','long10'],w:['ew','vw'],period:['1D','1W','1M','3M','6M','YTD','1Y'],
+  scope:['market','sector'],factor:['highVol','highBeta','aggressive','profitability','qualityValue','qualityMomentum','defensive','reversal','momentum','weak','midTrend','longTrend','lowVol','lowBeta','small','liquid','quality','growth','value','composite','strength','investment'],
+  cut:['all','top20','top30','top50','bottom10','bottom20','base','top10','quintiles','long20','long10'],w:['ew','vw'],period:['1D','1W','1M','3M','6M','YTD','1Y'],
   regime:['Recovery','Expansion','Slowdown','Contraction'],side:['long','short','all','ALL']}
 function clean(raw){
   const out={}

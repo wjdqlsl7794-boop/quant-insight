@@ -15,13 +15,13 @@ function basket(tape,i,market,w,map){
   // thresholds apply only to factor exposures and in-sector selection.
   let total=0,cap=0,identified=0
   for(const s of prior.stocks){
-    if((market!=='ALL'&&market!==s.market)||!(s.cap>0&&s.close>0&&s.value>0)||s.suspended||s.managed||s.tradable===false)continue
+    if((market!=='ALL'&&market!==s.market)||!(s.cap>0&&s.close>0&&s.value>0)||s.delisted||s.suspended||s.managed||s.tradable===false)continue
     const key=sectors[s.code]??unknown
     if(!groups.has(key))groups.set(key,[])
     total++;cap+=s.cap
     if(key!==unknown)identified+=s.cap
     const q=current.byCode.get(s.code)
-    const valid=q?.market===s.market&&q.close>0&&finite(q.value)&&q.value>=0&&finite(q.rate)&&Math.abs(q.rate)<=30.5&&
+    const valid=q?.market===s.market&&q.name===s.name&&!q.delisted&&q.close>0&&finite(q.value)&&q.value>=0&&finite(q.rate)&&Math.abs(q.rate)<=30.5&&
       !q.break&&!q.corporateAction
     // The descriptive index reads the FSC's published rate against its own base
     // price. Flag a new reference price or no turnover. These are not fills.
@@ -37,7 +37,7 @@ function basket(tape,i,market,w,map){
     values.set(sector,{sector,n,matched:matched.length,day,ew,vw,share,cap:groupCap,
       resets:matched.filter(x=>x.reset).length,inactive:matched.filter(x=>x.inactive).length,
       impact:complete?share*day:null,breadth:matched.length?matched.filter(r=>r.r>0).length/matched.length:null,
-      valueChange:complete?sum(rows.map(r=>r.value))/sum(rows.map(r=>r.prev))-1:null})
+      tradingValue:complete?sum(rows.map(r=>r.value)):null,valueChange:complete?sum(rows.map(r=>r.value))/sum(rows.map(r=>r.prev))-1:null})
   }
   return {values,cap,capShare:cap?identified/cap:null,total,mapped:total-(values.get(unknown)?.n??0)}
 }
@@ -78,10 +78,12 @@ export function sectorReport(tape,options={}){
   const {values,cap,capShare,total,mapped}=history.at(-1)
   const sectorCap=new Map([...values].map(([key,v])=>[key,v.cap]))
   const metrics={}
-  const factors=[...new Set([...fields,options.factor])].filter(key=>screenFactors.includes(key))
+  const {screen=screenV5,factorList=screenFactors}=options
+  const factors=[...new Set([...fields,options.factor])].filter(key=>factorList.includes(key))
   for(const factor of factors){
-    const scored=screenV5(tape,{...options,i,sector:'ALL',market:'ALL',size:'ALL',factor,sectors,cut:'base',withChanges:false}).scores
-    const subset=market==='ALL'?scored:scored.filter(r=>r.market===market)
+    const scored=screen(tape,{...options,scope:'market',i,sector:'ALL',market:'ALL',size:'ALL',factor,sectors,cut:'base',withChanges:false}).scores
+    const eligible=options.size&&options.size!=='ALL'?new Set(screen(tape,{...options,scope:'market',i,sector:'ALL',market,factor,sectors,cut:'base',withChanges:false}).scores.map(r=>r.code)):null
+    const subset=scored.filter(r=>(market==='ALL'||r.market===market)&&(!eligible||eligible.has(r.code)))
     metrics[factor]=sectorExposures(subset,sectors,sectorCap,w)
   }
   const horizons={...names,ytd:tape.findIndex(r=>r.date.slice(0,4)===date.slice(0,4))}
@@ -112,5 +114,5 @@ export function sectorReport(tape,options={}){
   }
   rows.sort((a,b)=>(a.rank??Infinity)-(b.rank??Infinity)||a.sector.localeCompare(b.sector,'ko'))
   return {date,signal,rows,total,mapped,cap,capShare,factors,sectors,unmapped:values.get(unknown),
-    version:'QP_SECTOR_V5',release:sectorRelease(signal)?.day??null,history:history.length}
+    version:screen===screenV5?'QP_SECTOR_V5':'QP_SECTOR_V6',release:sectorRelease(signal)?.day??null,history:history.length}
 }
