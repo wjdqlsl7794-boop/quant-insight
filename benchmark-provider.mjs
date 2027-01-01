@@ -131,37 +131,38 @@ function checkAccess(env, auth) {
   return null
 }
 
-// A weekday is only a lower bound; it is not evidence that the exchange opened.
-// The existing calendar labels explicitly announced openings (e.g. 2027-01-04).
-// On other dates a subsequent, dated exchange session in the market feed is a
-// conservative witness. Closures without a verified subsequent session stay pending.
-function publicationGate(date, now, snapshot) {
+// Trading and publication calendars can differ, notably at year-end. The clock
+// establishes only an earliest possible release. In the absence of a confirmed
+// later exchange session, the official FSC T+1 afternoon delivery itself must
+// corroborate the KRX tables, including its verified, complete population.
+function publicationWindow(date, now, snapshot) {
   const today = new Date(now + 9*3600000).toISOString().slice(0,10)
-  if (date >= today) return 'SESSION_NOT_CLOSED'
+  if (date >= today) return {error:'SESSION_NOT_CLOSED'}
   const day = new Date(date + 'T00:00:00Z')
   let next, session
   do {
     day.setUTCDate(day.getUTCDate()+1)
     next = day.toISOString().slice(0,10)
     session = marketDay(next,'KR')
-  } while (session === '주말' || session.endsWith('휴장'))
-  if (now < Date.parse(next + 'T08:00:00+09:00')) return 'KRX_PUBLICATION_PENDING'
-  if (session.endsWith('개장')) return null
+  } while (session === '주말' || session === '신정 휴장')
+  const morning = Date.parse(next + 'T08:00:00+09:00')
+  if (now < morning) return {error:'KRX_PUBLICATION_PENDING'}
   const asOf = snapshot?.asOf
-  if (!isoDate(asOf) || asOf < next || asOf > today || !['KRX','FSC'].includes(snapshot.source) ||
-      !Number.isFinite(Date.parse(snapshot.fetchedAt)) || Date.parse(snapshot.fetchedAt) > now ||
-      Date.parse(snapshot.fetchedAt) < Date.parse(asOf+'T08:00:00+09:00') ||
-      !Array.isArray(snapshot.stocks) || snapshot.stocks.length < MIN_ROWS.KOSPI ||
-      !snapshot.stocks.some(r=>r.market === 'KOSPI' && r.volume > 0 && r.close > 0))
-    return 'PUBLICATION_DAY_UNVERIFIED'
-  return null
+  const observed = isoDate(asOf) && asOf >= next && asOf <= today &&
+    ['KRX','FSC'].includes(snapshot.source) && Date.parse(snapshot.fetchedAt) <= now &&
+    Date.parse(snapshot.fetchedAt) >= Date.parse(asOf+'T08:00:00+09:00') &&
+    Array.isArray(snapshot.stocks) && snapshot.stocks.length >= MIN_ROWS.KOSPI &&
+    snapshot.stocks.some(r=>r.market === 'KOSPI' && r.volume > 0 && r.close > 0)
+  if (observed || session.endsWith('개장')) return {minimumReceipt:morning}
+  const fscRelease = Date.parse(next + 'T13:00:00+09:00')
+  return now >= fscRelease ? {minimumReceipt:fscRelease} : {error:'PUBLICATION_DAY_UNVERIFIED'}
 }
 
 export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows, fetchControl=fromFsc, fetchImpl=globalThis.fetch, clock=Date.now}) {
   // Bounded process cache. Durable history is read back by the Sites consumer from its DB.
   const cache = new Map(), failures = new Map(), running = new Map(), history = []
   let minute = -1, starts = 0
-  async function collect(date, key) {
+  async function collect(date, key, minimumReceipt) {
     const day = date.replaceAll('-','')
     const results = await Promise.allSettled([
       fetchRows(fetchImpl,key,day,'stk_bydd_trd',{fullTable:true}), fetchRows(fetchImpl,key,day,'stk_isu_base_info',{fullTable:true}),
@@ -190,7 +191,7 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
         Number.isSafeInteger(proof.total) && Number.isSafeInteger(proof.kospi) &&
         proof.total >= proof.kospi && proof.kospi >= MIN_ROWS.KOSPI &&
         Date.parse(independentRead.fetchedAt) <= clock() &&
-        Date.parse(independentRead.fetchedAt) >= Date.parse(date + 'T15:30:00+09:00') &&
+        Date.parse(independentRead.fetchedAt) >= minimumReceipt &&
         Array.isArray(independentRead.stocks)) {
       // Snapshots from QuantPort's FSC collector are emitted only after its
       // dated page loop accounts for every upstream totalCount row.
@@ -211,8 +212,8 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
   }
   async function get(date) {
     const now = clock()
-    const gate = publicationGate(date,now,readCachedMarket()?.snapshot)
-    if (gate) return errorReply(409,gate)
+    const publication = publicationWindow(date,now,readCachedMarket()?.snapshot)
+    if (publication.error) return errorReply(409,publication.error)
     const key = env.KRX_API_KEY?.trim()
     if (!key) return errorReply(503,'KRX_API_KEY_MISSING')
     const cached = cache.get(date)
@@ -224,7 +225,7 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
     if (slot !== minute) { minute = slot; starts = 0 }
     if (running.size >= 3 || starts >= 12) return errorReply(429,'BENCHMARK_FETCH_LIMIT')
     starts++
-    const pending = collect(date,key).then(value=>{
+    const pending = collect(date,key,publication.minimumReceipt).then(value=>{
       if (cached && cached.value.snapshot_id !== value.snapshot_id) invalid('SOURCE_REVISION_DETECTED')
       cache.delete(date)
       cache.set(date,{value,time:now})

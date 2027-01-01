@@ -111,7 +111,7 @@ test('no earlier-day fallback, early live session, future, alias, duplicate, mal
   assert.equal((await h.call('latest','date='+date)).status,400)
   const next=harness({readCachedMarket:()=>({snapshot:null})})
   assert.equal((await next.call('latest','')).body.reason,'LATEST_DATE_UNAVAILABLE')
-  assert.equal((await next.call('snapshot','date=2026-12-29')).body.reason,'PUBLICATION_DAY_UNVERIFIED')
+  assert.equal((await next.call('snapshot','date=2026-12-29')).body.reason,'SOURCE_DATE_MISMATCH')
 })
 
 test('collapses concurrent dated reads, validates private summary, readback and process-scoped history',async()=>{
@@ -175,26 +175,50 @@ test('exact-day private collector rejects changed or paginated KRX response enve
   assert.deepEqual(await readKrxRows(feed({OutBlock_1:[]}),'demo','20261230','stk_isu_base_info',{fullTable:true}),[])
 })
 
-test('withholds early KRX data before the next announced exchange business day, including year-end and holiday',async()=>{
-  for (const t of ['2026-12-30T22:00:00+09:00','2026-12-31T16:15:00+09:00','2027-01-01T16:15:00+09:00',
-    '2027-01-03T14:00:00+09:00','2027-01-04T07:59:59+09:00']){
+test('trading closure and publication business day can differ; verify actual FSC delivery before accepting',async()=>{
+  for (const t of ['2026-12-30T22:00:00+09:00','2026-12-31T07:59:59+09:00','2026-12-31T12:59:59+09:00']){
     const h=harness({clock:()=>Date.parse(t)})
     assert.equal((await h.call()).status,409)
     assert.equal(h.calls.length,0)
   }
-  const eligible=harness({clock:()=>Date.parse('2027-01-04T08:00:00+09:00')})
-  assert.equal((await eligible.call()).status,200)
+  const at=()=>Date.parse('2026-12-31T13:00:00+09:00')
+  assert.equal((await harness({clock:at}).call()).status,200)
+  assert.equal((await harness({clock:at,fetchControl:async()=>[]}).call()).body.reason,'UNIVERSE_CONTROL_UNAVAILABLE')
 })
 
-test('weekday alone does not prove a later exchange session; an observed later KOSPI market does',async()=>{
-  const f=fixture()
-  const h=harness({readCachedMarket:()=>({snapshot:{asOf:'2026-12-30',fetchedAt:new Date(epoch).toISOString(),
+test('regular T+1 without later price date uses FSC publication at 13:00 including date and total-count control',async()=>{
+  const d='2026-12-29', f=fixture()
+  const dated=async(_,k,day,ep)=>ep==='stk_bydd_trd'?f.daily.map(r=>({...r,BAS_DD:day})):f.master.map(r=>({...r,LIST_DD:'20100101'}))
+  const opts={fetchRows:dated,readCachedMarket:()=>({snapshot:null})}
+  for(const time of ['07:59:59','12:59:59']){
+    const early=harness({...opts,clock:()=>Date.parse('2026-12-30T'+time+'+09:00')})
+    assert.equal((await early.call('snapshot','date='+d)).status,409)
+    assert.equal(early.calls.length,0)
+  }
+  const now=()=>Date.parse('2026-12-30T13:00:00+09:00')
+  assert.equal((await harness({...opts,clock:now}).call('snapshot','date='+d)).status,200)
+  const get=()=>({snapshot:{source:'FSC',asOf:d,fetchedAt:'2026-12-30T12:00:00+09:00',
+    populationControl:{source:'FSC_TOTAL_COUNT',day:'20261229',total:2000,kospi:f.daily.length},
+    stocks:f.daily.map(r=>({code:r.ISU_CD,market:'KOSPI'}))}})
+  const stale=harness({...opts,clock:now,env:{DATA_GO_KR_KEY:''},readCachedMarket:get})
+  assert.equal((await stale.call('snapshot','date='+d)).body.reason,'UNIVERSE_CONTROL_NOT_CONFIGURED')
+})
+
+test('after 08:00 an actually observed later session can establish the earlier KRX publication boundary',async()=>{
+  const f=fixture(),now=()=>Date.parse('2026-12-30T10:00:00+09:00')
+  const h=harness({clock:now,readCachedMarket:()=>({snapshot:{asOf:'2026-12-30',fetchedAt:new Date(now()).toISOString(),
     source:'KRX',stocks:f.daily.map(r=>({market:'KOSPI',code:r.ISU_CD,volume:300,close:100}))}}),
     fetchRows:async(_,k,day,ep)=>ep==='stk_bydd_trd'?f.daily.map(r=>({...r,BAS_DD:day})):f.master.map(r=>({...r,LIST_DD:'20100101'}))})
   assert.equal((await h.call('snapshot','date=2026-12-29')).status,200)
-  const missing=harness()
-  assert.equal((await missing.call('snapshot','date=2026-12-29')).body.reason,'PUBLICATION_DAY_UNVERIFIED')
-  assert.equal(missing.calls.length,0)
+})
+
+test('weekends are outside the earliest possible following-business-day release',async()=>{
+  const friday='2026-12-18'
+  for(const time of ['2026-12-19T14:00:00','2026-12-20T20:00:00','2026-12-21T07:59:59']){
+    const h=harness({clock:()=>Date.parse(time+'+09:00')})
+    assert.equal((await h.call('snapshot','date='+friday)).status,409)
+    assert.equal(h.calls.length,0)
+  }
 })
 
 test('matching partial large KRX tables need the external dated totalCount control and exact code set',async()=>{
