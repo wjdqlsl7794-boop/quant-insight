@@ -1,3 +1,19 @@
+import {loadHistory} from './price-cache.js'
+const issueName={source:'공급원 오류',fred:'FRED 미확인',ecos:'ECOS 미확인',basket:'바스켓 대조 실패',delayed:'시세 지연',publish:'게시 불가',validation:'검증 실패',study:'장기 표본 보류',filings:'공시 갱신 실패'}
+function journalTable(book,events,now){
+  const {runs,releases,revisions,stale}=book
+  const last=releases.at(-1),next=events.find(e=>e.when>kst(now)&&['07:00','16:15','18:00'].includes(e.when.slice(-5)))
+  const message=(stale?'직전 저장본 또는 이력 조회 지연 · ':'')+
+    '내부 최초 확인 '+releases.length+'개월'+(last?' · 최근 '+last.month+' ('+last.released+')':'')+' · 개정 '+(revisions?.length||0)+'건 · 원천의 초판 공표일과 구분합니다.'
+  return card('검증과 게시 이력',safe(message),runs.length?table(
+    ['예약 KST','작업 시작','검증 종료','판정','시세 기준일','신규 관측','게시','원인·검증','실행 ID'],
+    runs.slice(0,20).map(r=>[r.slot==='manual'?'수동 실행':r.slot,kst(r.start).slice(5),kst(r.finish).slice(5),
+      {ok:'검증 통과',partial:'일부 지연',failed:'실패'}[r.status],r.asOf||'독립 점검',
+      r.changed==null?'비교 전':r.changed?'갱신':'동일',r.published?r.newEdition?'게시':'기존본 확인':'미게시',
+      r.issues.map(i=>issueName[i]||'기록 확인').join(' · ')||(r.pairs?r.pairs+' 조합 확인':'이상 미검출'),r.id]))
+    :'아직 확인된 V4 검증 이력이 없습니다.')+
+    '<p class="fine">다음 게시 재확인 '+safe(next?.when||'일정 확인 중')+' KST · 신규는 직전 게시 대비 시세일 또는 국면월의 진전입니다. 안정성 평가는 예약 운용 20거래일 이후 별도 실시합니다.</p>'
+}
 import {kst,schedule,marketDay} from './calendar-engine.js'
 import {safe} from './terminal-chart.js'
 const $=s=>document.querySelector(s)
@@ -21,18 +37,20 @@ function render(){
     '<div class="guideSplit">'+card('오늘의 일정','거래소 현지 날짜 기준 · 예약은 휴장일에도 유지',work.length?work.map(({when,name,note})=>'<div class="guideTime '+(when===next.when?'upcoming':'')+'"><b>'+when.slice(-5)+'</b><div>'+name+'<small>'+note+'</small></div><span>'+(when===next.when?'다음':when>kst(now)?'예정':'시각 경과')+'</span></div>').join(''):'오늘은 예약이 없습니다.')+
     '<div>'+card('실제 실행 이력','GitHub Actions · '+(active.length?'진행 또는 대기 '+active.length+'건':'조회 범위에서 진행 중인 작업 '+(runs.length?'없음':'확인 불가')),runs.length?table(['실행 시각 KST','구분','상태','실행 ID'],runs.map(r=>[kst(r.at).slice(5),r.event==='schedule'?'예약':r.event==='workflow_dispatch'?'수동':r.event,states[r.status]||r.status,r.id])):'실행 서버 응답 대기')+
     card('최근 게시 대조',same?'공개본과 검증 기록의 ID·확인 시각·시세 기준일 일치':'각 기록을 별도로 확인하세요.',pub?table(['게시 슬롯','검증 시각 KST','시세 기준일'],[[pub.id,kst(pub.checkedAt),pub.asOf]]):'공개본 확인 불가')+'</div></div>'+
+    (journal?journalTable(journal,events,now):'')+
     card('수집 품질과 지연 원인','실행 성공은 신규 자료 수신을 보장하지 않습니다. 공표 전에는 기존 확정 월을 유지합니다.',logs.length?table(['확인 KST','슬롯','시세','기준일','한국 / 미국','정상 공급원','관측 상태'],logs.slice(0,12).map(l=>[kst(l.checkedAt),l.id,market[l.market]||l.market,l.asOf,l.krMonth+' / '+l.usMonth,l.sourceOk+' / '+l.sourceTotal,l.errors?.map(([n,s])=>n+' '+(market[s]||s)).join(' · ')||'기록된 오류 없음'])):'수집 이력 확인 불가')+
     card('운영 범위','한국·미국 월간 자료는 공표 후 검증합니다. 종목 상하위 10개는 화면을 열 때 공개 가격에서 다시 계산합니다.',table(['주기','업무','실행 구분'],[['평일','거시 자료와 한국·미국 국면 확인, 공개 시장 집계','예약 · 규칙 기반'],['주간','스타일 순환과 전략 리밸런싱 검토','연구자 점검'],['월간','새 공통 관측월 및 구간별 성과','자료 반영 후 화면 계산'],['분기','DART 공시 시점·재무 원본 대조','추가 검증 필요'],['주간 예정','FnGuide 컨센서스','권한 확인 후 내부 환경 한정']])+
     '<p>확인된 휴장·개장 변경일과 주말을 표시합니다. 그 외 평일은 거래소 공지를 확인하세요. <a href="https://kind.krx.co.kr/external/2026/12/17/000119/20261216003059/99303.htm">KRX 공지</a> · <a href="https://www.nyse.com/trade/hours-calendars">NYSE 일정</a></p>')
 }
-let pending=false,edition,logs=[]
+let pending=false,edition,logs=[],journal
 async function load(){
   if(pending)return
   pending=true
   render()
   const get=url=>fetch(url,{cache:'no-store',signal:AbortSignal.timeout(30000)}).then(r=>r.ok?r.json():null).catch(()=>null)
-  const [e,d]=await Promise.all([get('/api/edition?runs=1'),get('/api/research')])
+  const [j,e,d]=await Promise.all([loadHistory().catch(()=>null),get('/api/edition?runs=1'),get('/api/research')])
   pending=false
+  journal=j
   edition=e
   logs=d?.logs||[]
   render()

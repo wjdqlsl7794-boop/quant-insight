@@ -1,6 +1,13 @@
-import {node,group,head,grid,pct,cell,nameCell,horizons,phase,link,spark,wealth,tint,difference,localRegime} from './research.js'
+import {node,group,head,grid,pct,cell,nameCell,horizons,phase,link,spark,wealth,tint,difference} from './research.js'
 import {regimeKeys,leaders,spread,cumulative,conditional,trailingRank,sidePanel,krxPanel} from './rotation.js'
-import {readResearch,saveResearch,dataNote,clearResearch} from './rotation-store.js'
+import {readResearch,dataNote} from './rotation-store.js'
+import {readPublic} from './style-math.js'
+import {initial} from './initial-edition.js'
+import {koreaModel} from './kr-model.js'
+function localRegime(){
+  const cached=readPublic(),base=koreaModel(initial.macro)?.series??[]
+  return cached.modelId==='KR_PUBLIC_REGIME_V2'&&cached.kr.at(-1)?.month>=base.at(-1)?.month?cached.kr:base
+}
 import {styleGroup} from './style-names.js'
 const month=d=>d?.slice(0,7)
 const lastDate=p=>p.rows.at(-1)?.date
@@ -59,7 +66,7 @@ function heatTable(panel,results,key,metric,rel){
 function matrix(root,panel,series,source,compact=false){
   const current=series.at(-1)
   if(!current){
-    const p=note('국면별 비교를 하려면 미국 월별 원자료를 먼저 입력하세요.　')
+    const p=note('국면별 비교를 하려면 한국 공개 국면의 판정이 필요합니다.　')
     p.append(link('/regime.html','국면 열기 →'))
     root.replaceChildren(p)
     return
@@ -136,24 +143,22 @@ export async function regimeStyles(root,series){
 function momentum(panel,series){
   const code='FI00.WLT.MMT',box=node('section','','panel')
   const r=panel.rows.at(-1)
-  const a=conditional(panel,series,1,true)
+  const a=conditional(panel,series,0,true)
   const ref=link('https://www.fnindex.co.kr/overview/detail/I/FI00.WLT.MMT','FnIndex 지수 설명 ↗')
   ref.target='_blank';ref.rel='noreferrer'
   box.append(head('FnGuide 모멘텀',ref),node('p',r.date+'  ·  '+code+'  /  원자료의 1개월 전 대비 수익률','minor'),
-    grid('FnGuide 모멘텀 비교',['지수','최근 1개월','코스피','차이',...regimeKeys.map(k=>phase[k]+' 후')],
+    grid('FnGuide 모멘텀 비교',['지수','최근 1개월','코스피','차이',...regimeKeys.map(k=>phase[k])],
       [[nameCell('모멘텀','FnGuide'),cell(r[code]),cell(r[panel.benchmark]),cell(r[code]-r[panel.benchmark],'%p',4),
         ...regimeKeys.map(k=>cell(a[k][code].avg,'%p',10))]]),
-    note('국면별 수치는 다음 관측월의 코스피 대비 평균입니다. 이 자료는 매월 1개월 전과 비교하므로 월말 지수 순위와 누적 성과에서 제외했습니다.'))
+    note('국면별 수치는 동월의 코스피 대비 평균입니다. 이 자료는 매월 1개월 전과 비교하므로 월말 지수 순위와 누적 성과에서 제외했습니다.'))
   return box
 }
 export function mountRotation(){
   let bundle={},weight='vw'
-  const series=localRegime(),file=byId('krFiles'),load=byId('krLoad'),info=byId('krInfo'),panel=byId('indexView')
+  const series=localRegime(),info=byId('krInfo'),panel=byId('indexView')
   function draw(){
     const {indices,dg,portfolio}=bundle
     info.textContent=dataNote(bundle)||'저장된 국내 지수와 팩터 구성 파일이 없습니다.'
-    byId('krRemove').hidden=!Object.keys(bundle).length
-    byId('localGuide').open=location.hash==='#files'||(!indices&&!portfolio)
     panel.replaceChildren()
     if(indices){
       drawPanel(panel,indices,series,'WMI500 · WISE · KRX',[['WMS30','WMS40'],['WSI0601','WSI0201'],['IKS500','IKS200'],['IKS225','IKS200']])
@@ -162,7 +167,7 @@ export function mountRotation(){
     if(!indices&&!dg)panel.append(note('이 기기에 보존된 국내 지수 자료가 없습니다. 한국 스타일에서 공개 가격 기반 분석을 볼 수 있습니다.'))
     const root=byId('portfolioView')
     root.replaceChildren()
-    if(!portfolio){root.append(note('규모·가치·수익성·투자·모멘텀의 양쪽 포트폴리오를 보려면 월별 구성 원본을 가져오세요.'));return}
+    if(!portfolio){root.append(note('공개 가능한 공식 구성자료 0건 · 가격 기반 자체 바스켓은 한국 스타일에서 볼 수 있습니다.'));return}
     const tools=head('한국 주식 10개 포트폴리오',group([['vw','시가총액가중'],['ew','동일가중']],weight,v=>{weight=v;draw()},'포트폴리오 가중 방식'))
     tools.classList.add('tools')
     const view=node('div')
@@ -170,23 +175,7 @@ export function mountRotation(){
     const angles=sidePanel(portfolio.rows,weight)
     drawPanel(view,angles,series,'KoreaFactors · '+(weight==='vw'?'시총가중':'동일가중'),[['SMB0','SMB1'],['HML0','HML1'],['RMW0','RMW1'],['MOM0','MOM1']])
   }
-  load.onclick=()=>file.click()
-  file.onchange=async()=>{
-    const files=[...file.files]
-    file.value=''
-    if(!files.length)return
-    load.disabled=true
-    try{
-      const next=await saveResearch(files)
-      if(next){bundle=next;draw();byId('alert').textContent='선택한 '+files.length+'개 원본을 이 브라우저에 저장했습니다.'}
-    }catch(e){byId('alert').textContent=e.message}
-    finally{load.disabled=false}
-  }
-  byId('krRemove').onclick=async()=>{
-    if(!confirm('이 브라우저의 국내 지수와 팩터 구성 파일을 지울까요? 국면, 6팩터와 미국 ETF 파일은 유지합니다.'))return
-    await clearResearch();bundle={};draw()
-  }
-  readResearch().then(v=>{bundle=v;draw()}).catch(()=>{info.textContent='저장소 사용을 허용하고 입력 파일을 확인하세요.'})
+  readResearch().then(v=>{bundle=v;draw()}).catch(()=>{info.textContent='이 기기의 비공개 자료를 확인할 수 없습니다.'})
 }
 export function historyView(){
   const area=byId('historyView'),btn=byId('histLoad'),message=byId('histNote')

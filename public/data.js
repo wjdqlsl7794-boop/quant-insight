@@ -1,4 +1,4 @@
-import {parsePrices} from './history.js'
+import {detailHistory} from './stock-engine.js'
 const $=s=>document.querySelector(s)
 const theme=$('#theme')
 function setTheme(dark) {
@@ -106,9 +106,9 @@ document.addEventListener('visibilitychange',due)
 setInterval(due,30000)
 refresh()
 
-// Use a URL fragment so the selected security is not transmitted to the server.
+// Only send a validated Korean code on a lookup, never partial keystrokes or overseas tickers.
 const symbol=$('#symbol'), links=$('#links')
-const kr=/^([0-9][A-Z0-9]{5})(?:\.(KS|KQ))?$/
+const kr=/^([A-Z0-9]{6})(?:\.(KS|KQ))?$/
 function displayLinks() {
   const code=symbol.value.trim().toUpperCase()
   links.replaceChildren()
@@ -128,41 +128,63 @@ function displayLinks() {
   row('Yahoo Finance',match&&!match[2]?[['코스피',history(code+'.KS')],['코스닥',history(code+'.KQ')]]:[[code+' 시세',history(code)]])
   if (match) row('네이버 증권',[['시세',base+'price'],['수급',base+'tradingTrend'],['뉴스',base+'news']])
 }
-function initSymbol(){
-  symbol.value=kr.test(location.hash.slice(1))?location.hash.slice(1):'005930.KS'
-  displayLinks()
-}
-symbol.oninput=displayLinks
-window.addEventListener('hashchange',initSymbol)
-initSymbol()
-
-const format=$('#format'),paste=$('#paste'),file=$('#csv'),out=$('#analysis')
-function clear() {file.value='';paste.value='';out.replaceChildren()}
-$('#clear').onclick=clear
-format.onchange=()=>{
+const out=$('#analysis'),lookup=$('#analyze'),horizon=$('#horizon')
+let current=null,pending=null
+function resetLookup(){
+  pending?.abort()
+  pending=null
+  current=null
+  horizon.disabled=true
+  horizon.value='252'
   out.replaceChildren()
-  paste.placeholder=format.value==='yahoo'?'Date, Close, Volume 열이 있는 CSV 또는 탭 구분 표':'날짜, 종가, 거래량 열이 있는 CSV 또는 탭 구분 표'
+  displayLinks()
+  lookup.disabled=!kr.test(symbol.value.trim().toUpperCase())
 }
-format.onchange()
-paste.oninput=()=>out.replaceChildren()
-$('#pick').onclick=()=>file.click()
-file.onchange=async()=>{
-  const f=file.files[0]
-  if (!f) return
-  clear()
-  if (f.size>4000000) {out.textContent='4MB 이하의 시세표를 선택하세요.';return}
-  try {
-    const content=await f.arrayBuffer()
-    try {paste.value=new TextDecoder('utf-8',{fatal:true}).decode(content)}
-    catch {paste.value=new TextDecoder('euc-kr',{fatal:true}).decode(content)}
+async function lookupHistory(){
+  const code=kr.exec(symbol.value.trim().toUpperCase())?.[1]
+  if(!code||pending)return
+  const controller=pending=new AbortController()
+  const timer=setTimeout(()=>controller.abort(),40000)
+  lookup.disabled=horizon.disabled=true
+  out.textContent=code+' 종가 확인 중'
+  current=null
+  try{
+    const response=await fetch('/api/history?code='+code,{credentials:'omit',signal:controller.signal})
+    if(!response.ok)throw Error()
+    const result=await response.json()
+    if(controller!==pending)return
+    if(!Array.isArray(result?.series)||result.series.length>15000)throw Error()
+    const history=detailHistory(result,code,result.asOf)
+    if(!history)throw Error()
+    const points=result.series.filter(x=>x.date>=history.first&&x.date<=history.last)
+    for(const opt of horizon.options)opt.disabled=Number(opt.value)>=points.length
+    if(horizon.selectedOptions[0]?.disabled)horizon.value='0'
+    horizon.disabled=false
+    current={points,result,limited:points.length<result.series.length}
     analyze()
-  } catch {out.textContent='텍스트 파일을 읽을 수 없습니다.'}
+  }catch{
+    if(controller===pending){
+      current=null
+      horizon.disabled=true
+      out.textContent=code+'의 연속 종가를 확인하지 못했습니다. 종목코드와 원문 시세를 확인해 주세요.'
+    }
+  }finally{
+    clearTimeout(timer)
+    if(controller===pending){pending=null;lookup.disabled=false}
+  }
+}
+function initSymbol(){
+  const initial=location.hash.slice(1).toUpperCase()
+  symbol.value=kr.test(initial)?initial:'005930.KS'
+  resetLookup()
+  lookupHistory()
 }
 function analyze() {
+  if(!current)return
   out.replaceChildren()
-  let points
-  try {points=parsePrices(paste.value,format.value)}
-  catch(e) {out.textContent=e.message;return}
+  const {result,limited}=current
+  const length=Number(horizon.value)
+  const points=length?current.points.slice(-length-1):current.points
   const f=points[0],l=points.at(-1),n=v=>v.toLocaleString('ko-KR',{maximumFractionDigits:6})
   const info=el('div','','totals')
   info.append(el('strong','종가 '+n(l.close)))
@@ -170,7 +192,7 @@ function analyze() {
     const pct=(l.close/f.close-1)*100
     info.append(el('strong',(pct>0?'+':'')+pct.toFixed(2)+'%',pct>0?'up':pct<0?'down':''))
   }
-  out.append(el('p',format.selectedOptions[0].text+' · '+f.date+' – '+l.date+' · '+n(points.length)+'일'),info)
+  out.append(el('p',result.code+' · '+f.date+' – '+l.date+' · '+n(points.length)+'일'),info)
   if (points.length>1) {
     const chart=document.createElementNS('http://www.w3.org/2000/svg','svg')
     const w=Math.max(250,out.clientWidth-32),right=w-6
@@ -202,7 +224,15 @@ function analyze() {
     }
     out.append(chart,el('p','최저 '+n(lo)+' · 최고 '+n(hi)+' · 첫 종가 대비 변동률'))
   }
-  if (l.volume!=null) out.append(el('p','마지막 거래량 '+n(l.volume)))
-  out.append(el('p','종가 기준 · 배당과 주식분할을 별도로 조정하지 않습니다.'))
+  if (Number.isFinite(l.volume)&&l.volume>=0) out.append(el('p','마지막 거래량 '+n(l.volume)))
+  if(limited)out.append(el('p','기준가 변경 또는 관측 공백 이후의 마지막 연속 구간만 사용했습니다.'))
+  out.append(el('p','수정 전 종가 · 현금배당 제외 · 월당 21개 관측 기준입니다. 미확인 분할·병합이 수익률을 왜곡할 수 있습니다.'))
+  if(typeof result.url==='string'&&result.url.startsWith('https://'))out.append(ext(result.url,(result.source||'시세 출처')+' ↗'))
+  else if(result.source)out.append(el('p',result.source))
 }
-$('#analyze').onclick=analyze
+lookup.onclick=lookupHistory
+horizon.onchange=analyze
+symbol.oninput=resetLookup
+symbol.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)lookupHistory()}
+window.addEventListener('hashchange',initSymbol)
+initSymbol()

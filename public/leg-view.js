@@ -8,14 +8,14 @@ export function drilldown(root,source,pair,w,n){
   const p=source?.portfolio?.rows,q=source?.quintile?.rows
   const original=pair?.[w]?.at(-1)?.date
   if(!p||!original){
-    const note=node('p','구성 파일을 가져오면 매수·매도 수익률과 5분위 성과를 비교할 수 있습니다.　','fine pad')
-    note.append(link('/styles.html#files','국내 분석 자료 가져오기 →'))
+    const note=node('p','공식 구성 포트폴리오가 없어 양쪽 성과를 분해할 수 없습니다.　','fine pad')
+    note.append(link('/stocks.html','가격 기반 자체 구성 종목 →'))
     root.replaceChildren(note)
     return
   }
   let audit
   try{audit=verifyLegs(p,pair)}
-  catch{root.replaceChildren(node('p','구성 포트폴리오와 월별 팩터의 기준일 또는 값이 다릅니다. 같은 시점의 파일로 갱신하세요.','pad fine'));return}
+  catch{root.replaceChildren(node('p','구성 포트폴리오와 월별 팩터의 기준일 또는 값이 다릅니다. 비교를 보류합니다.','pad fine'));return}
   if(p.at(-1).date!==original){
     root.replaceChildren(node('p','구성 '+p.at(-1).date+' · 팩터 '+original+'  /  기준일이 일치할 때만 분해합니다.','pad fine'))
     return
@@ -34,7 +34,7 @@ export function drilldown(root,source,pair,w,n){
     node('p','매도군도 보유했을 때의 수익률입니다. 롱숏은 매월 매수군 수익에서 매도군 수익을 뺀 뒤 복리로 연결합니다. 양쪽의 누적 수익률 차이와 다를 수 있습니다. 월별 원본 '+audit.count.toLocaleString('ko-KR')+'건 대조 완료.','fine pad'))
   root.replaceChildren(panel,detail)
   if(!q||q.at(-1).date!==original){
-    detail.append(node('p','월별 5분위 원본을 같은 기준일로 가져오면 분위별 수익률을 볼 수 있습니다.','fine pad'));return
+    detail.append(node('p','같은 기준일의 5분위 관측치가 없습니다.','fine pad'));return
   }
   let key='HML'
   function draw(){

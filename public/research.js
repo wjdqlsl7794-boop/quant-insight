@@ -146,12 +146,12 @@ function condition(panel,rows,series,weight){
   const last=series.at(-1)
   if(!last || !rows?.length){
     const p=node('p','','pad fine')
-    p.append(!last?'국면별 성과를 보려면 월별 거시지표를 가져오세요.　':'국면별 성과를 보려면 월별 팩터 자료가 필요합니다.　',
+    p.append(!last?'공통월의 거시지표가 부족합니다.　':'국면별 성과를 보려면 월별 팩터 자료가 필요합니다.　',
       !last?link('/regime.html','국면으로 이동 →'):link('/factors.html','팩터로 이동 →'))
     panel.replaceChildren(head('국면별 한국 팩터 성과'),p)
     return
   }
-  let lag=1,stat='mean'
+  let lag=0,stat='mean'
   function draw(){
     const data=byRegime(rows,series,lag),keys=Object.keys(phase)
     const align=group([[1,'다음 달'],[0,'같은 달']],lag,k=>{lag=k;draw()},'국면 기준월과 성과월')
@@ -204,7 +204,7 @@ export function factorDesk(root){
     control.classList.add('tools')
     root.replaceChildren(control)
     if(!rows.length){
-      root.append(node('p','월별 '+weights.find(([k])=>k===w)[1]+' 자료를 가져오면 기간별 비교를 볼 수 있습니다.','fine'))
+      root.append(node('p','월별 '+weights.find(([k])=>k===w)[1]+' 자료의 공통 관측치가 없습니다.','fine'))
       return
     }
     const series=localRegime(),last=series.at(-1)

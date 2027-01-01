@@ -1,8 +1,6 @@
-// Private monthly research preview. This module has no feed, account,
-// persistence or publishing path. It never extends the public sample.
+// Retained for compatibility tests only. No user input or storage operations.
 import {serial} from './index-strategies.js'
 import {phase} from './regime-model.js'
-import {renderKalman} from './kalman-view.js'
 
 export const LONG_HEADER='month,cli,kospi,semi_value_index,curve_pp'
 const MAX_FILE=1024*1024
@@ -35,7 +33,7 @@ function number(s,index,n){
   return value
 }
 export function parseLongHistory(text,{now=new Date()}={}){
-  if(typeof text!=='string'||!text.length||text.length>MAX_FILE)throw Error('1MB 이하의 UTF-8 CSV를 선택하세요.')
+  if(typeof text!=='string'||!text.length||text.length>MAX_FILE)throw Error('자료가 없거나 허용 크기 1MB를 초과했습니다.')
   const currentMonth=new Date(now.getTime()+9*3600000).toISOString().slice(0,7)
   const lines=text.replace(/^\uFEFF/,'').trimEnd().split(/\r\n?|\n/)
   if(split(lines[0],1).join(',')!==LONG_HEADER)throw Error('첫 행을 내려받은 양식의 열 이름과 순서에 맞춰 주세요.')
@@ -70,69 +68,4 @@ export function parseLongHistory(text,{now=new Date()}={}){
   }
   if(!series.length)throw Error('2005년 이후의 유효한 지수가 없습니다. 기간과 36개월 내 변수별 표준편차를 확인하세요.')
   return {id:'KR_LOCAL_HISTORY_V1',inputMonths:data.length,excluded,series}
-}
-
-export function attachLongHistory(root){
-  if(!root||root.querySelector('[data-longpreview]'))return
-  const shell=document.createElement('details')
-  shell.className='termCard'
-  shell.dataset.longpreview=''
-  shell.style.marginBlock='14px'
-  shell.innerHTML='<summary style="cursor:pointer;font-weight:650">한국 장기 국면 검산 · 기기 내 CSV</summary>'+
-    '<p class="labCaption" style="margin:12px 0">이용 권한이 있는 월별 자료로 2005년 이후의 원지수와 칼만지수를 별도로 계산합니다. 이 탭의 메모리에서만 처리하며 공개 국면과 성과 표에 합치지 않습니다.</p>'+
-    '<div class="kfTools" style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" data-template>CSV 양식</button><button type="button" data-select>월별 자료 선택</button>'+
-    '<input type="file" accept=".csv,text/csv" hidden aria-label="한국 장기 국면 CSV"><button type="button" data-clear hidden>미리보기 지우기</button></div>'+
-    '<details style="margin:14px 0"><summary style="cursor:pointer;font-size:13px">입력 열과 기간 확인</summary>'+
-    '<p class="labCaption"><code style="overflow-wrap:anywhere">'+LONG_HEADER+'</code></p>'+
-    '<p class="labCaption">월(YYYY-MM), OECD 한국 CLI, 코스피 월말 종가, 한국은행 반도체 수출금액지수(403Y001 / 3091AA), 동일 월말 국고채 3년과 CD 91일의 금리 차(%p)를 순서대로 입력하세요. 첫 세 지표는 양수 수준값, 금리 차는 음수와 0도 허용합니다.</p>'+
-    '<p class="labCaption">UTF-8 CSV, 최대 1MB. 종료한 달만 누락 없이 오름차순으로 정렬합니다. 반도체 전년비 12개월과 모집단 Z 36개월을 계산해 48번째 달부터 산출합니다. 2005년 1월부터 보려면 2001년 2월부터 준비하세요. 첫 표시 월과 누락 다음 달은 미판정입니다.</p></details>'+
-    '<p role="status" class="labCaption"></p><div data-private></div>'
-  root.append(shell)
-  const get=q=>shell.querySelector(q)
-  const input=get('input'),msg=get('[role=status]'),clear=get('[data-clear]'),host=get('[data-private]')
-  let ticket=0
-  function reset(){
-    ticket++
-    input.value=''
-    if(host.firstElementChild)renderKalman(host.firstElementChild,[],[])
-    host.replaceChildren()
-    msg.textContent=''
-    clear.hidden=true
-  }
-  clear.onclick=reset
-  window.addEventListener('pagehide',reset)
-  get('[data-template]').onclick=()=>{
-    const a=document.createElement('a')
-    a.href=URL.createObjectURL(new Blob(['\uFEFF'+LONG_HEADER+'\r\n'],{type:'text/csv;charset=utf-8'}))
-    a.download='QuantPort-Korea-monthly.csv'
-    a.click()
-    setTimeout(()=>URL.revokeObjectURL(a.href),2000)
-  }
-  get('[data-select]').onclick=()=>input.click()
-  input.onchange=async()=>{
-    const file=input.files?.[0]
-    if(!file)return
-    input.value=''
-    const id=++ticket
-    msg.textContent='월별 관측을 검증하고 있습니다.'
-    try{
-      if(!file.size||file.size>MAX_FILE)throw Error('1MB 이하의 UTF-8 CSV를 선택하세요.')
-      const text=await file.text()
-      if(id!==ticket)return
-      const {series,excluded,inputMonths}=parseLongHistory(text)
-      const next=document.createElement('div')
-      // Validate before replacing a previous successful private preview.
-      if(host.firstElementChild)renderKalman(host.firstElementChild,[],[])
-      host.replaceChildren(next)
-      renderKalman(next,series,[])
-      next.querySelectorAll('[data-kfsave]').forEach(button=>{button.hidden=true})
-      next.querySelector('[data-model]').dataset.model='KR_LOCAL_HISTORY_V1'
-      clear.hidden=false
-      msg.textContent='비공개 검산 · '+series[0].month+' ~ '+series.at(-1).month+
-        ' · 입력 '+inputMonths+'개월 · 지수 '+series.length+'개월 · 원지수 판정 '+series.filter(x=>x.regime).length+'개월'+
-        (excluded?' · 표준편차 부족 '+excluded+'개월 제외':'')+' · 공표 이력 미검증'
-    }catch(error){
-      if(id===ticket)msg.textContent=(host.firstElementChild?'기존 검산 유지 · ':'')+(error.message||'자료 형식을 확인하세요.')
-    }
-  }
 }

@@ -25,11 +25,12 @@ function tab(id){
   $('indexView').hidden=id!=='index'
   $('portfolioView').hidden=id!=='baskets'
   $('kr').hidden=id!=='kr'
-  $('upload').hidden=$('us').hidden=id!=='us'
-  if(location.hash==='#files')$('localGuide').open=true
+  $('longStudy').hidden=id!=='public'
+  $('us').hidden=id!=='us'
+
   if(id==='kr'&&!snapshot&&!$('retry').disabled)fetchKrx()
 }
-const route=()=>tab(['#us','#kr','#index','#baskets'].includes(location.hash)?location.hash.slice(1):location.hash==='#files'?'index':'public')
+const route=()=>tab(['#us','#kr','#index','#baskets'].includes(location.hash)?location.hash.slice(1):'public')
 addEventListener('hashchange',route)
 const labels={LOGIN:'관리자 로그인 후 KRX 지수와 승인된 ETF를 조회할 수 있습니다.',AUTH:'API 승인 확인 필요',EMPTY:'관측값 없음',
   SETUP:'KRX 연결 설정 필요',ACCESS_SETUP:'관리자 비밀번호 설정이 필요합니다. 한국 스타일과 규모·특성 자료는 로그인 없이 사용할 수 있습니다.',LIMIT:'일일 요청 한도 도달',UPSTREAM:'수신 지연'}
@@ -107,6 +108,8 @@ async function fetchKrx(){
 $('retry').onclick=fetchKrx
 route()
 mountStyles($('strategy'))
+import {mountStudy} from './study-view.js'
+mountStudy($('longStudy'))
 addEventListener('pageshow',e=>{if(e.persisted&&location.hash==='#kr')fetchKrx()})
 addEventListener('pagehide',()=>{resetHistory();snapshot=null;$('historyTools').hidden=$('krxData').hidden=true;$('krxTable').replaceChildren();$('krxStatus').textContent='관리자 세션 확인 중'})
 
@@ -114,10 +117,9 @@ let rows=[],n=3,spread=false
 const pairs=[['IVE','IVW'],['IWM','IVV'],['MTUM','SPLV'],['QUAL','VYM']]
 function drawUS(){
   const box=$('usData')
-  $('remove').hidden=!rows.length
-  $('fileGuide').open=!rows.length
+
   if(!rows.length){
-    box.replaceChildren(node('p','RI_US 변환 CSV를 가져오면 11개 ETF의 절대 성과와 S&P 500 대비 성과를 비교합니다.','panel pad fine'))
+    box.replaceChildren(node('p','미국 ETF 공개 종목별 자료 0건 · 사용 권한이 확인된 장기 이력이 없습니다.','panel pad fine'))
     return
   }
   const eligible=horizons.filter(i=>i<=rows.length)
@@ -144,23 +146,3 @@ try{
   if(source)rows=parseStyle(source)
 }catch{$('alert').textContent='미국 스타일 저장 자료를 확인하세요.'}
 drawUS()
-$('upload').onclick=()=>$('file').click()
-$('file').onchange=async()=>{
-  const f=$('file').files[0]
-  $('file').value=''
-  if(!f)return
-  try{
-    if(f.size>1024*1024)throw Error('1MB 이하의 변환 CSV를 선택하세요.')
-    const text=await f.text(),next=parseStyle(text)
-    if(rows.length && (next.at(-1).date<rows.at(-1).date||next[0].date>rows[0].date))throw Error('이전 표본이 줄어드는 파일입니다. 기간을 확인하세요.')
-    if(rows.length&&!confirm('현재 저장된 미국 ETF 자료를 새 파일로 바꿀까요?'))return
-    localStorage.setItem(styleKey,text)
-    rows=next;location.hash='us';drawUS()
-    $('alert').textContent='이 브라우저에 미국 ETF '+rows.length+'개월을 저장했습니다.'
-  }catch(e){$('alert').textContent=e.message}
-}
-$('remove').onclick=()=>{
-  if(confirm('이 브라우저에 저장한 미국 ETF 자료를 삭제할까요?')){
-    localStorage.removeItem(styleKey);rows=[];drawUS();$('alert').textContent=''
-  }
-}
