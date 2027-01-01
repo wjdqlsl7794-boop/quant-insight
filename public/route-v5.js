@@ -4,10 +4,17 @@ const enums={market:['ALL','KOSPI','KOSDAQ'],size:['ALL','small','mid','large'],
   scope:['market','sector'],factor:['highVol','highBeta','aggressive','profitability','qualityValue','qualityMomentum','defensive','reversal','momentum','weak','midTrend','longTrend','lowVol','lowBeta','small','liquid','quality','growth','value','composite','strength','investment'],
   cut:['all','top20','top30','top50','bottom10','bottom20','base','top10','quintiles','long20','long10'],w:['ew','vw'],period:['1D','1W','1M','3M','6M','YTD','1Y'],
   regime:['Recovery','Expansion','Slowdown','Contraction'],side:['long','short','all','ALL']}
-function clean(raw){
+// Research-only signals do not enter V6-only scenario, index or replay views.
+const signals9=['broad9','sector9','finance9','sales9','op9','margin9','improve9','leverage9']
+const supported=path=>/^\/(?:stocks|sectors|etf)(?:\.html)?$/.test(path)
+const basket=path=>/^\/(?:stocks|sectors|backtest)(?:\.html)?$/.test(path)
+function clean(raw,path=globalThis.location?.pathname){
   const out={}
   for(const [k,v] of Object.entries(raw||{})){
     if(Object.hasOwn(enums,k)&&enums[k].includes(v))out[k]=v
+    else if(k==='factor'&&supported(path)&&signals9.includes(v))out[k]=v
+    else if(k==='w'&&basket(path)&&['cap10','cap5','score'].includes(v))out[k]=v
+    else if(k==='sectorW'&&/^\/sectors(?:\.html)?$/.test(path)&&['ew','vw'].includes(v))out[k]=v
     else if(k==='weights'){
       const keys=['value','growth','quality','momentum']
       const weights=typeof v==='string'?v.split(',').map(Number):keys.map(x=>v?.[x])
@@ -35,7 +42,7 @@ export function saveRoute(change){
 }
 export function routeLink(path,change={}){
   const url=new URL(path,'https://quantport.vercel.app')
-  for(const [k,v] of Object.entries(clean({...readRoute(),...change})))url.searchParams.set(k,k==='weights'?Object.values(v).join(','):v)
+  for(const [k,v] of Object.entries(clean({...readRoute(),...change},url.pathname)))url.searchParams.set(k,k==='weights'?Object.values(v).join(','):v)
   return url.pathname+url.search+url.hash
 }
 export function resetRoute(){try{sessionStorage.removeItem(key)}catch{};return saveRoute(Object.fromEntries(Object.keys(query()).map(k=>[k,null])))}

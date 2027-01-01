@@ -53,3 +53,16 @@
  #researchBoard td:first-child{max-width:140px;white-space:normal}
  #researchBoard td details div{width:auto}
 }
+#researchBoard .r9rail{margin:0 var(--pad) 14px;display:flex;gap:5px 18px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+#researchBoard .r9rail span:first-child{font-weight:700;color:var(--accent)}
+#researchBoard .r9pending{display:inline-block;border:1px solid var(--line);color:var(--muted);font:600 11px/1.5 system-ui;letter-spacing:.045em;vertical-align:middle;padding:2px 8px;border-radius:4px;margin-left:6px}
+#researchBoard .r9trail{vertical-align:middle;display:inline-flex;align-items:end;gap:2px;min-width:54px;height:21px;margin-right:10px}
+#researchBoard .r9trail i{display:block;width:5px;background:var(--hue);height:var(--bar);border-radius:1px;opacity:.86}
+#researchBoard .r9trail i:hover{outline:1px solid var(--ink)}
+#researchBoard .r8leaders:empty{display:none}
+@media(max-width:640px){
+  #researchBoard .r8tabs button{font-size:13px;min-height:38px;padding:6px 9px}
+  #researchBoard .r8tabs button[data-r8weight]{font-size:11px;padding:5px 7px}
+  #researchBoard .r8leaders a{min-width:0}
+  #researchBoard .r9rail{gap:3px 11px}
+}

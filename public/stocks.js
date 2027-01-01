@@ -1,6 +1,6 @@
 import {weighting,concentrationOf} from './basket-v8.js'
 import {loadPrices,loadHistory} from './price-cache.js'
-import {screenV6,cutsV6 as screenCuts,factorsV6 as screenFactors,longRiskV6 as isLongRisk,financialV6 as financial,definitionsV6 as definitions,singleV6} from './screen-v6.js'
+import {screenV6,cutsV6 as screenCuts,factorsV9 as screenFactors,factorsV6,longRiskV6 as isLongRisk,financialV6 as financial,definitionsV6 as definitions,singleV6} from './screen-v6.js'
 import {sectorMap} from './sector-map.js'
 import {riskBundle} from './risk-snapshot.js'
 import {readRoute,saveRoute,routeLink} from './route-v5.js'
@@ -11,14 +11,14 @@ const root=document.querySelector('#stocks')
 const progress=document.querySelector('#progress')
 const refresh=document.querySelector('#refresh')
 const params=new URLSearchParams(location.search),route=readRoute()
-const choices=(k,a)=>a.includes(route[k]??params.get(k))?route[k]??params.get(k):a[0]
+const choices=(k,a)=>a.includes(params.get(k)??route[k])?params.get(k)??route[k]:a[0]
 const initial=(k,d)=>route[k]!=null&&Number.isFinite(+route[k])&&+route[k]>=0?+route[k]:d
 const neutralWeights={value:25,growth:25,quality:25,momentum:25}
 const state={
   weights:route.weights??{...neutralWeights},
   market:choices('market',['ALL','KOSPI','KOSDAQ']),factor:choices('factor',screenFactors),
-  cut:choices('cut',screenCuts),w:Object.hasOwn(weighting,params.get('w'))?params.get('w'):choices('w',['vw','ew']),side:choices('side',['both','long','short']),
-  size:choices('size',['ALL','large','mid','small']),scope:params.get('scope')==='sector'&&params.has('sector')?'sector':'market',sector:params.has('sector')&&route.sector||'ALL',type:choices('type',['common','preferred','reit']),
+  cut:choices('cut',screenCuts),w:choices('w',['cap10','cap5','vw','ew','score']),side:choices('side',['both','long','short']),
+  size:choices('size',['ALL','large','mid','small']),scope:route.scope==='sector'&&route.sector&&route.sector!=='ALL'?'sector':'market',sector:route.sector||'ALL',type:choices('type',['common','preferred','reit']),
   minCap:initial('minCap',1e11),minValue:initial('minValue',1e9),minRatio:Math.min(1,initial('minRatio',.95)),
   maxCap:params.get('pool')==='public'?undefined:initial('maxCap',undefined),maxValue:params.get('pool')==='public'?undefined:initial('maxValue',undefined),version:'v6',quintile:'1',
   date:route.date||params.get('date'),metric:'vol',hist:'score',sort:'rank',direction:1
@@ -33,8 +33,8 @@ const cutNames={base:'상하위 20% · L/S',quintiles:'5분위 전체 비교',to
 const isTop=()=>live()&&['top10','long10','top20','top30','top50','bottom10','bottom20'].includes(state.cut)
 const isGroup=()=>live()&&state.cut==='quintiles'
 const currentRoute=()=>Object.fromEntries(['date','market','factor','cut','w','weights','sector','scope','size','minCap','minValue','minRatio','maxCap','maxValue','type'].map(k=>[k,state[k]]))
-const rawValue=(factor,x)=>!num(x)?'산출 보류':factor==='small'?cap(x):(['lowBeta','highBeta','quality','growth','value','composite','qualityValue','qualityMomentum','defensive'].includes(factor))?signed(x,3):percent(x)
-const initialScreen=()=>Object.assign(state,{weights:{...neutralWeights},market:'ALL',scope:'market',factor:'momentum',cut:'base',side:'both',w:'vw',sector:'ALL',size:'ALL',type:'common',
+const rawValue=(factor,x)=>!num(x)?'산출 보류':factor==='small'?cap(x):(['finance9','broad9','sector9','lowBeta','highBeta','quality','growth','value','composite','qualityValue','qualityMomentum','defensive'].includes(factor))?signed(x,3):percent(x)+(['improve9','leverage9'].includes(factor)?'p':'')
+const initialScreen=()=>Object.assign(state,{weights:{...neutralWeights},market:'ALL',scope:'market',factor:'momentum',cut:'base',side:'both',w:'cap10',sector:'ALL',size:'ALL',type:'common',
   minCap:1e11,minValue:1e9,minRatio:.95,maxCap:undefined,maxValue:undefined,date:tape.at(-1).date,version:'v6',quintile:'1',sort:'rank',direction:1})
 let financials=null,sectors={},financeStatus='',full=false
 const fmt=new Intl.NumberFormat('ko-KR')
@@ -68,20 +68,23 @@ root.innerHTML=body
 const masked=()=>live()&&state.scope==='market'&&state.sector!=='ALL'
 const scopeLabel=()=>state.scope==='sector'&&state.sector!=='ALL'?safe(state.sector)+' 내 점수':'선택 시장 전체 점수'
 const rawFields={
-  pbr:'PBR',per:'후행 PER',fcfYield:'FCF 수익률',ev:'EV/EBITDA',op:'영업이익 YoY',sales:'매출 YoY',
+  improvement:'영업이익률 개선',leverage:'성장률 차이',pbr:'PBR',per:'후행 PER',fcfYield:'FCF 수익률',ev:'EV/EBITDA',op:'영업이익 YoY',sales:'매출 YoY',
   roe:'ROE',roa:'ROA',opra:'OP/평균 자산',margin:'영업이익률',cash:'영업현금/자산',debt:'부채비율',assets:'총자산 YoY',
   vol63:'63일 변동성',vol126:'126일 변동성',vol:'252일 변동성',riskN:'관측일',beta:'KOSPI 베타',longTrend:'12−1M',trend:'21일 수익률',
   value:'가치 Z',quality:'퀄리티 Z',growth:'성장 Z',momentum:'단기 강세 Z',bp:'B/P',ep:'E/P'
 }
 function specificFields(f){
   const value=['pbr','per','fcfYield','ev'],q=['roe','roa','margin','cash','debt']
+  const val=['pbr','per','bp','ep','roe']
   const list=({
+    finance9:val,broad9:val,sector9:val,sales9:['sales'],op9:['op'],margin9:['margin'],
+    improve9:['improvement','margin','sales','op'],leverage9:['leverage','sales','op'],
     value,quality:q,growth:['sales','op'],profitability:['opra','roe','margin'],strength:['debt'],investment:['assets'],aggressive:['assets'],
     qualityValue:[...value,...q],qualityMomentum:['longTrend',...q],composite:[...value,'sales','op',...q,'trend']
   })[f]??(isLongRisk(f)?['beta','vol63','vol126','vol','riskN']:[])
   return list.map(k=>[k,rawFields[k]])
 }
-const indicator=(k,v)=>!num(v)?'N/A':['per','pbr','ev'].includes(k)?v.toFixed(2)+'배':k==='beta'?v.toFixed(3):k==='riskN'?v+'일':percentage(v,2)
+const indicator=(k,v)=>!num(v)?'N/A':['per','pbr','ev'].includes(k)?v.toFixed(2)+'배':k==='beta'?v.toFixed(3):k==='riskN'?v+'일':percentage(v,2)+(['improvement','leverage'].includes(k)?'p':'')
 
 function funnel(){
   const c=snapshot.coverage
@@ -182,7 +185,7 @@ function options(){
       '<details class="stLimits" '+(state.open?'open':'')+'><summary>거래 적격성　시총 '+cap(state.minCap)+' 이상 · 일평균 거래대금 '+cap(state.minValue)+' 이상 · 유효일 '+percentage(state.minRatio,0)+' 이상</summary>'+
       '<div>'+numeric('minCap','시총 하한 · 억원')+numeric('maxCap','시총 상한 · 억원')+numeric('minValue','거래대금 하한 · 억원')+numeric('maxValue','거래대금 상한 · 억원')+numeric('minRatio','유효 거래일 · %',.01)+'</div>'+
       message('최근 20거래일을 검사합니다. 유형은 종목명·코드 및 642 업종 인프라 명칭 기반 예비 필터이며 시총은 선택 시장 내 해당 유형의 3분할입니다. 소형주 중 하한에 미달하는 종목은 제외됩니다.')+'</details>':'')+weights+'</div>'
-  if(!live())return heading+filters+message('V4 재현 전용 · 시총 양수 기준으로 거래대금이 0인 종목도 포함됩니다. 위험 지표는 20일 기준이며 V6와 연결하지 않습니다.')
+  if(!live())return heading+filters+message('Legacy Short-term Model · 시총 양수 기준으로 거래대금이 0인 종목도 포함됩니다. 위험 지표는 20일 기준이며 현재 장기 신호와 연결하지 않습니다.')
   const d=definitions[state.factor]
   const reasons=Object.entries(snapshot.reasonCounts).sort((a,b)=>b[1]-a[1]).map(([name,n])=>safe(name)+' '+count(n)).join('　·　')
   const risk=isLongRisk(state.factor)?'연구 전용 · '+riskBundle.selectedOn+' 선정 200종목 중 정상 시세 240일 이상. 미수정 종가와 생존편향을 포함하며 선정일 이전 자료는 당시 투자 가능 성과로 사용할 수 없습니다.':''
@@ -190,9 +193,9 @@ function options(){
   return heading+filters+funnel()+'<div class="stMeta"><details class="stFormula"><summary>산식 확인　'+safe(d.en)+'　·　신호 '+snapshot.signal+'　·　유효 '+count(snapshot.eligible)+'종목</summary>'+
     message(safe(d.meaning)+'　·　'+safe(d.formula)+'　·　'+safe(d.window)+'　·　'+safe(d.direction))+
     message(safe(d.rule)+'　·　'+safe(d.source))+
-    message('필수 원지표가 모두 있는 적격군에서 복합 지표의 각 성분을 양쪽 1% 제한 후 Z로 환산합니다. 최종 선호 Z는 모집단 표준편차로 나눈 방향 조정 점수입니다. 동일 점수의 백분위는 중간값입니다. 동률은 시총 큰 순·코드 순이며 약세·반전·고위험·공격적 투자는 반대 방향의 역순입니다.')+
+    message('필수 원지표가 모두 있는 적격군에서 복합 지표의 각 성분과 신규 확정 실적 단일 지표를 양쪽 1% 제한 후 Z로 환산합니다. 최종 선호 Z는 모집단 표준편차로 나눈 방향 조정 점수입니다. 동일 점수의 백분위는 중간값입니다. 동률은 시총 큰 순·코드 순이며 약세·반전·고위험·공격적 투자는 반대 방향의 역순입니다.')+
     message('제외 '+count(snapshot.excluded.length)+'종목 · 사유 중복 가능　'+reasons)+'</details>'+
-    '<a href="/methodology.html#dictionary">방법론 ↗</a></div>'+
+    '<a href="'+safe(routeLink('/sectors.html',currentRoute()))+'">업종 노출 확인 ↗</a> <a href="/methodology.html#dictionary">방법론 ↗</a></div>'+
     (risk||finance?message([finance,risk].filter(Boolean).join('　·　')):'')+
     (financial(state.factor)?message('연결 기준 재무 단면 · 접수일 이후 정보만 사용합니다. 당시 최초 공표본은 미확인입니다. <a href="/styles.html#valuation">가치·성장·수익성 비교 ↗</a>'):'')
 }
@@ -395,12 +398,13 @@ function draw(){
   if(live()){
     saveRoute({...currentRoute(),side:state.side==='both'?'all':state.side})
     const url=new URL(location.href)
-    if(url.searchParams.get('pool')==='public'||Object.hasOwn(weighting,url.searchParams.get('w'))||!['vw','ew'].includes(state.w)){
-      url.searchParams.delete('pool')
-      if(['vw','ew'].includes(state.w))url.searchParams.delete('w')
-      else url.searchParams.set('w',state.w)
-      if(url.href!==location.href)history.replaceState(history.state,'',url)
-    }
+    // Keep explicit V9 options in shareable links even if session storage is disabled.
+    url.searchParams.delete('pool')
+    if(factorsV6.includes(state.factor))url.searchParams.delete('factor')
+    else url.searchParams.set('factor',state.factor)
+    if(['vw','ew'].includes(state.w))url.searchParams.delete('w')
+    else url.searchParams.set('w',state.w)
+    if(url.href!==location.href)history.replaceState(history.state,'',url)
   }
   if(previousScreen!==key){
     if(live()){
@@ -452,7 +456,8 @@ function draw(){
     (masked()?message('종목 표에만 섹터 필터를 적용했습니다. 아래 차트와 편출입·손익은 시장 전체 바스켓 기준입니다.'):'')+
     '<div class="stMeta"><span>열 제목을 누르면 조회 대상 전체를 정렬합니다. 각 열 기준으로 순위를 다시 매깁니다. 백분위는 '+(live()?'선호도':'원지표')+' 기준입니다. 1D 초과는 코스피 대비이며 기초 수익률에는 매도 부호를 적용하지 않습니다.</span>'+
     '<span>1W·1M·3M·6M은 5·21·63·126거래일입니다. 전년 말이나 전체 이력이 없으면 N/A로 표시합니다. 현재 '+(i+1)+'거래일'+(i<62?'이며 3M은 검증한 장기 종가가 있을 때만 표시합니다.':'을 확인했습니다.')+'</span>'+
-    '<a href="'+link+'">'+(['vw','ew'].includes(state.w)?'백테스트로 이동':'백테스트에서 가중 방식 별도 설정')+' ↗</a></div>'+
+    (live()&&!factorsV6.includes(state.factor)?'<span>실적·가치 신규 단면은 과거 시점별 자료가 확보될 때까지 백테스트를 보류합니다.</span>':
+      '<a href="'+link+'">'+'백테스트로 이동'+' ↗</a>')+'</div>'+
     movements()+(live()?concentration():'')+
     '<div class="stCharts">'+
     '<section class="termCard">'+head('손익 기여도 분해',shown.every(x=>num(x.impact))?save:'')+waterfall()+message('단위 bp · 매도군은 부호를 반대로 반영했습니다. 거래비용과 대차료는 제외합니다.')+'</section>'+
@@ -686,7 +691,7 @@ async function load(){
     financials=null
     financeStatus='신호일 이전 연결 공시 확인 중'
     fetchFinancials().then(data=>{
-      if(data.stale)throw Error()
+      if(data.stale||!data.asOf||data.asOf<next.at(-1).date)throw Error()
       financials=data.rows
       financeStatus='실제 산출에 사용한 지표와 공시 기준은 각 종목명을 눌러 확인하세요.'
     }).catch(()=>{

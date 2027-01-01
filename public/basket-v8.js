@@ -37,3 +37,18 @@ export function concentrationOf(rows){
 export const blockedWeight=(n,w)=>capFor(w)<1?
  '단일 종목 '+Math.round(100*capFor(w))+'% 상한은 방향별 최소 '+1/capFor(w)+'종목이 필요합니다. 선택군 '+n+'개로 배분 불가':
  '선호점수 미확인 · 가중 보류'
+
+// A market index keeps its capitalization benchmark. Style defaults are a separate research scenario.
+export const researchWeight=idx=>idx.factor==='all'?'vw':'cap10'
+export function driftReport(path){
+  const entry=path?.rows?.findLast(row=>row.rebalance),end=path?.rows?.at(-1)
+  if(!path?.level||!entry||!end||!end.positions.length||!(end.r> -1))return null
+  const before=[...end.positions].sort((a,b)=>b.weight-a.weight||a.code.localeCompare(b.code))[0]
+  const target=entry.positions.find(x=>x.code===before.code)
+  if(!target)throw Error('편입 원장 불일치')
+  const close=before.weight*(1+before.r)/(1+end.r)
+  return {code:before.code,name:before.name,formed:entry.fill,prior:end.fill,date:end.date,
+    initial:target.weight,before:before.weight,close,drift:before.weight-target.weight,
+    maxAtRebalance:Math.max(...entry.positions.map(x=>x.weight)),
+    turnover:sum(path.rows.map(x=>x.turnover)),...concentrationOf(end.positions)}
+}
