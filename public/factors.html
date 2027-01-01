@@ -15,6 +15,8 @@
 <link rel="stylesheet" href="/intelligence.css">
 <link rel="stylesheet" href="/terminal.css">
 <script type="module" src="/terminal.js"></script>
+<link rel="stylesheet" href="/board-v8.css">
+<script type="module" src="/board-v8.js"></script>
 </head>
 <body class="desk-factors">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -53,13 +55,14 @@
     <div class="edition" lang="en">Factor Research</div>
     <div class="heading">
     <div class="titleBlock"><div><h1>팩터 모니터</h1></div>
-      <span class="badge">한국 주식 · 6팩터</span>
+      <span class="badge">한국 주식 · 분위별 수익률</span>
     </div>
 
   </div>
   </div>
 </div>
-<main class="wrap"><div class="v3links"><a href="/styles.html#spreads">V6 자체 21개 롱숏 · 산식 확인 ↗</a><a href="/regime.html#performance">한국 국면별 팩터 성과</a><a href="/stocks.html">매수·매도 종목</a><a href="/backtest.html">전략 검증</a><a href="/methodology.html#style">산출 기준</a></div>
+<main class="wrap"><div class="v3links"><a href="/styles.html#spreads">롱숏 산식 확인 ↗</a><a href="/regime.html#performance">한국 국면별 팩터 성과</a><a href="/stocks.html">매수·매도 종목</a><a href="/backtest.html">전략 검증</a><a href="/methodology.html#style">산출 기준</a></div>
+  <section id="researchBoard" data-mode="factor" aria-label="QuantPort 시장 비교"><p class="r8fine">공개 시세와 바스켓 확인 중</p></section>
   <div id="spread" hidden></div>
   <section id="longStudy"></section>
   <p id="alert" role="status" aria-live="polite"></p>

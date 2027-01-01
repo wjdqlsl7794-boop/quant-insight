@@ -1,3 +1,4 @@
+import {weighting,concentrationOf} from './basket-v8.js'
 import {loadPrices,loadHistory} from './price-cache.js'
 import {screenV6,cutsV6 as screenCuts,factorsV6 as screenFactors,longRiskV6 as isLongRisk,financialV6 as financial,definitionsV6 as definitions,singleV6} from './screen-v6.js'
 import {sectorMap} from './sector-map.js'
@@ -16,10 +17,10 @@ const neutralWeights={value:25,growth:25,quality:25,momentum:25}
 const state={
   weights:route.weights??{...neutralWeights},
   market:choices('market',['ALL','KOSPI','KOSDAQ']),factor:choices('factor',screenFactors),
-  cut:choices('cut',screenCuts),w:choices('w',['vw','ew']),side:choices('side',['both','long','short']),
+  cut:choices('cut',screenCuts),w:Object.hasOwn(weighting,params.get('w'))?params.get('w'):choices('w',['vw','ew']),side:choices('side',['both','long','short']),
   size:choices('size',['ALL','large','mid','small']),scope:params.get('scope')==='sector'&&params.has('sector')?'sector':'market',sector:params.has('sector')&&route.sector||'ALL',type:choices('type',['common','preferred','reit']),
   minCap:initial('minCap',1e11),minValue:initial('minValue',1e9),minRatio:Math.min(1,initial('minRatio',.95)),
-  maxCap:initial('maxCap',undefined),maxValue:initial('maxValue',undefined),version:'v6',quintile:'1',
+  maxCap:params.get('pool')==='public'?undefined:initial('maxCap',undefined),maxValue:params.get('pool')==='public'?undefined:initial('maxValue',undefined),version:'v6',quintile:'1',
   date:route.date||params.get('date'),metric:'vol',hist:'score',sort:'rank',direction:1
 }
 const savedSort='quantport.stock.sort.v6'
@@ -159,7 +160,7 @@ function options(){
     (k==='minRatio'?' max="100"':'')+' value="'+(num(state[k])?+(state[k]/unit).toFixed(4):'')+'"></label>'
   const names=[...new Set(Object.values(sectors))].filter(Boolean).sort((a,b)=>a.localeCompare(b,'ko'))
   if(state.sector!=='ALL'&&!names.includes(state.sector))names.push(state.sector)
-  const heading='<div class="stMeta"><div>'+buttons('version',[['v6','V6 종목 스크리닝'],['v4','V4 기준 비교']],state.version)+'</div>'+
+  const heading='<div class="stMeta"><div>'+buttons('version',[['v6','현재 종목 스크리닝'],['v4','기존 20일 기준 비교']],state.version)+'</div>'+
     (live()?'<form class="stLookup" role="search"><input type="search" aria-label="종목별 편입·제외 근거" name="query" autocomplete="off" placeholder="종목명 또는 코드" maxlength="40" required><button type="submit">편입 근거 조회</button></form>':'')+
     '<button data-reset class="stSave">필터 초기화</button></div><div id="stLookupResult" role="status"></div>'
   const only=live()&&(singleV6(state.cut)||isGroup())
@@ -172,7 +173,7 @@ function options(){
     choose('market','시장',[['ALL','코스피 + 코스닥'],['KOSPI','코스피'],['KOSDAQ','코스닥']],state.market)+
     choose('factor','스타일 · 팩터',live()?choices:legacy,state.factor)+
     (live()?choose('cut','분류',Object.entries(cutNames),state.cut):'')+
-    '<div><span>가중 방식</span>'+buttons('w',[['vw','시총가중'],['ew','동일가중']],state.w)+'</div>'+
+    (live()?choose('w','가중 방식',Object.entries(weighting),state.w):'<div><span>가중 방식</span>'+buttons('w',[['vw','시총가중'],['ew','동일가중']],state.w)+'</div>')+
     (only?'':'<div><span>분석 대상</span>'+buttons('side',[['both','전체'],['long','Long'],['short','Short']],state.side)+'</div>')+
     (live()?choose('sector','섹터',[['ALL','전체 섹터'],...names.map(s=>[s,s])],state.sector)+
       choose('scope','분위 기준',[['market','시장 전체 기준'],['sector','섹터 내 재산출']],state.scope)+
@@ -200,6 +201,20 @@ function groupPanel(){
   return '<div class="stQuintiles">'+snapshot.groups.map((g,k)=>'<button data-quintile="'+(k+1)+'" aria-pressed="'+(k+1===+state.quintile)+'">'+
     '<span>Q'+(k+1)+'　'+g.rows.length+'종목'+(masked()?' · 표시 '+g.visible.length:'')+'</span><strong class="'+tone(g.impact)+'">'+(num(g.impact)?percent(g.impact):'집계 보류')+'</strong></button>').join('')+'</div>'+
     message('전체 바스켓의 매수 기준 당일 수익률입니다. Q1은 선호도 상위 20%, Q5는 하위 20%입니다. 각 순번 구간의 중앙을 5등분해 종목 수 차이를 1개 이내로 유지합니다.')
+}
+function weightReport(){
+  const rows=shown.map(x=>{
+    const c=concentrationOf(x.rows)
+    if(!c)return ''
+    const fields=[isGroup()?'Q'+state.quintile:label(x.side),count(c.n),weight(c.peak),weight(c.five),weight(c.ten),c.hhi.toFixed(4),c.effective.toFixed(2),safe(c.leader)+' · '+weight(c.share),weight(c.weight)]
+    return '<tr>'+fields.map(s=>'<td>'+s+'</td>').join('')+'</tr>'
+  }).join('')
+  const rule=state.w==='score'?'선호 Z를 ±3에서 제한한 후 exp로 가중합니다. 매도군·하위 N개·Q4 및 Q5에는 반대 부호를 씁니다.':
+    state.w.startsWith('cap')?'개별 상한 도달 시 남는 비중을 미달 종목의 시총에 비례해 반복 배분합니다.':
+    state.w==='vw'?'전일 시가총액에 비례합니다.':'방향별 종목 수의 역수로 가중합니다.'
+  return '<section class="termCard">'+head('비중 집중도','<small>'+weighting[state.w]+' · 전체 바스켓</small>')+
+    '<div class="reportGrid"><table><thead><tr>'+['방향','종목 수','최대','상위 5','상위 10','HHI','유효 종목 수','최대 섹터','비중 합계'].map(s=>'<th scope="col">'+s+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    message(rule+' HHI는 개별 비중 제곱합이고 유효 종목 수는 1/HHI입니다. 매도 비중은 절댓값입니다.')+'</section>'
 }
 function kpis(){
   const both=shown.length===2,impact=both?snapshot.spread:shown[0].impact
@@ -377,7 +392,16 @@ function exposures(){
 function draw(){
   const i=tape.findIndex(x=>x.date===state.date)
   const key=JSON.stringify([currentRoute(),state.version])
-  if(live())saveRoute({...currentRoute(),side:state.side==='both'?'all':state.side})
+  if(live()){
+    saveRoute({...currentRoute(),side:state.side==='both'?'all':state.side})
+    const url=new URL(location.href)
+    if(url.searchParams.get('pool')==='public'||Object.hasOwn(weighting,url.searchParams.get('w'))||!['vw','ew'].includes(state.w)){
+      url.searchParams.delete('pool')
+      if(['vw','ew'].includes(state.w))url.searchParams.delete('w')
+      else url.searchParams.set('w',state.w)
+      if(url.href!==location.href)history.replaceState(history.state,'',url)
+    }
+  }
   if(previousScreen!==key){
     if(live()){
       sectors=sectorMap(tape[i-1].date,tape[i-1].stocks)
@@ -389,7 +413,12 @@ function draw(){
   const late=Math.floor((Date.now()+32400000-Date.parse(tape.at(-1).date))/86400000)>1
   progress.textContent=(dirty?'최근 정상본 · ':'')+state.date+' 종가'+(late?' · 지연 자료':'')
   const filter=options()
-  if(live()&&!snapshot.long.rows.length){
+  const why=live()&&(isGroup()?snapshot.groups[+state.quintile-1].constraint:snapshot.long.constraint||snapshot.short.constraint)
+  if(why){
+    root.innerHTML=filter+groupPanel()+'<section class="termCard stEmpty"><h2>가중 조건 확인</h2>'+message(safe(why))+'<button data-reset>기본 조건으로 보기</button></section>'
+    return
+  }
+  if(live()&&!(isGroup()?snapshot.groups[+state.quintile-1]:snapshot.long).rows.length){
     const reason=i<20?'신호일 기준 20거래일 이력이 필요합니다.':i<21&&['momentum','weak','reversal','composite'].includes(state.factor)?'신호일 기준 21거래일 이력이 필요합니다.':'현재 기준에서 '+count(snapshot.eligible)+'종목이 유효합니다. '+(isTop()?'선택한 종목 수를 충족해야 합니다. 양방향 Top 10은 20개가 필요합니다.':'분위 분류에 서로 다른 점수와 최소 '+(state.sector==='ALL'||state.scope==='market'?5:10)+'종목이 필요합니다.')
     root.innerHTML=filter+'<section class="termCard stEmpty"><h2>바스켓 산출 보류</h2>'+message(reason)+
       '<button data-reset>기본 조건으로 보기</button>'+(i<tape.length-1?'<button data-latest>최근 거래일</button>':'')+'</section>'
@@ -417,13 +446,13 @@ function draw(){
   const legsTitle=shown.map(x=>pair[x.side]+(x.side==='long'?' 매수':' 매도')).join(' · ')
   const link=live()?safe(routeLink('/backtest.html',currentRoute())):state.factor==='weak'?'/backtest.html':'/backtest.html?mode=pair&factor='+state.factor
   root.innerHTML=filter+groupPanel()+checks()+'<div class="stBand"><h2>'+pair.name+' <span>'+legsTitle+'</span></h2>'+
-    '<span>'+desc+'</span></div>'+kpis()+
+    '<span>'+desc+'</span></div>'+kpis()+(live()?weightReport():'')+
     (live()?message(isTop()?'선택 종목만으로 각 방향 비중을 100%로 재계산합니다.':'표시 종목 수와 관계없이 전체 바스켓의 비중과 기여도를 유지합니다.'):'')+
     '<div class="stTables'+tableSide+'">'+shown.map(stockList).join('')+'</div>'+
     (masked()?message('종목 표에만 섹터 필터를 적용했습니다. 아래 차트와 편출입·손익은 시장 전체 바스켓 기준입니다.'):'')+
     '<div class="stMeta"><span>열 제목을 누르면 조회 대상 전체를 정렬합니다. 각 열 기준으로 순위를 다시 매깁니다. 백분위는 '+(live()?'선호도':'원지표')+' 기준입니다. 1D 초과는 코스피 대비이며 기초 수익률에는 매도 부호를 적용하지 않습니다.</span>'+
     '<span>1W·1M·3M·6M은 5·21·63·126거래일입니다. 전년 말이나 전체 이력이 없으면 N/A로 표시합니다. 현재 '+(i+1)+'거래일'+(i<62?'이며 3M은 검증한 장기 종가가 있을 때만 표시합니다.':'을 확인했습니다.')+'</span>'+
-    '<a href="'+link+'">백테스트로 이동 ↗</a></div>'+
+    '<a href="'+link+'">'+(['vw','ew'].includes(state.w)?'백테스트로 이동':'백테스트에서 가중 방식 별도 설정')+' ↗</a></div>'+
     movements()+(live()?concentration():'')+
     '<div class="stCharts">'+
     '<section class="termCard">'+head('손익 기여도 분해',shown.every(x=>num(x.impact))?save:'')+waterfall()+message('단위 bp · 매도군은 부호를 반대로 반영했습니다. 거래비용과 대차료는 제외합니다.')+'</section>'+
@@ -469,7 +498,7 @@ function detail(code){
       if(members.length>=2&&members.every(s=>num(s.r))){
         const sum=total(members.map(s=>s.cap))
         const ref=total(members.map(s=>s.r*(state.w==='ew'?1/members.length:s.cap/sum)))
-        fields.push(box('적격 업종군 대비 1D',percent(row.r-ref)+'p'))
+        fields.push(box('적격 업종군 대비 1D · '+(state.w==='ew'?'동일가중':'순수 시총가중'),percent(row.r-ref)+'p'))
       }
     }
   }
@@ -513,7 +542,7 @@ function exportSVG(section){
   if(!chart)return
   const vars=getComputedStyle(document.documentElement)
   const title=section.querySelector('h2').textContent
-  const caption=[snapshot.date,state.market,snapshot.pair.name,state.w==='vw'?'시총가중':'동일가중',live()?cutNames[state.cut]:'V4 재현',shown.map(x=>label(x.side)).join(' / ')].join(' · ')
+  const caption=[snapshot.date,state.market,snapshot.pair.name,weighting[state.w],live()?cutNames[state.cut]:'V4 재현',shown.map(x=>label(x.side)).join(' / ')].join(' · ')
   const type=section.querySelector('.qpChoice [aria-pressed=true]')?.textContent??''
   const clone=chart.cloneNode(true)
   clone.querySelectorAll('title').forEach(x=>x.remove())
@@ -573,7 +602,7 @@ root.addEventListener('change',e=>{
     return
   }
   const k=e.target.dataset.select
-  if(!['date','factor','market','cut','sector','size','type','scope'].includes(k))return
+  if(!['date','factor','market','cut','sector','size','type','scope','w'].includes(k))return
   state[k]=e.target.value
   if(state.sector==='ALL'&&state.scope==='sector'&&k==='sector')state.scope='market'
   if(k==='factor'&&!['r','month','week','quarter','half','ytd','impact','cap','weight','name','score','avgValue','sectorRank','marketRank','percentile'].includes(state.sort)){state.sort='rank';state.direction=1;rememberSort()}
@@ -625,6 +654,7 @@ root.addEventListener('click',e=>{
   if(b.hasAttribute('data-reset')){initialScreen();rememberSort();full=false}
   if(b.hasAttribute('data-full'))full=!full
   if(b.hasAttribute('data-quintile'))full=false
+  if(b.dataset.version==='v4'&&!['vw','ew'].includes(state.w))state.w='vw'
   if(b.dataset.version==='v4'&&!stockPairs[state.factor])state.factor='momentum'
   for(const k of ['w','side','metric','hist','version','quintile'])if(b.dataset[k])state[k]=b.dataset[k]
   draw()

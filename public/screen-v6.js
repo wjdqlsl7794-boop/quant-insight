@@ -1,5 +1,6 @@
 // QP_SCREEN_V6: one observation day per universe. Filters precede component Z scores.
 // 'market' computes before the optional sector display mask. 'sector' refits each component.
+import {legWeights,weighting,blockedWeight} from './basket-v8.js'
 import {screenEligibility,screenFactors,screenCuts,financial,isLongRisk} from './screen-v5.js'
 import {definitions} from './definitions-v5.js'
 import {financialMap,standardize} from './fundamental-v5.js'
@@ -206,9 +207,10 @@ const amount=rows=>rows.length&&rows.every(r=>finite(r.impact))?sum(rows.map(r=>
 function basket(signal,previous,week,options,side,quintile){
   const {w='vw',cut='base',sector='ALL'}=options
   const pick=s=>members(s,cut,side,quintile)
-  const list=pick(signal),cap=sum(list.map(s=>s.cap))
-  const rows=list.map((r,i)=>{
-    const weight=w==='vw'?r.cap/cap:1/list.length
+  const list=pick(signal)
+  const target=legWeights(list,w,side==='short'||cut.startsWith('bottom')&&!quintile||quintile>=4)
+  const rows=(target?list:[]).map((r,i)=>{
+    const weight=target[i]
     return {...r,side,signalRank:r.rank,rank:i+1,weight,impact:finite(r.r)?weight*r.r*(side==='long'?1:-1):null}
   })
   const codes=new Set(rows.map(x=>x.code))
@@ -225,14 +227,14 @@ function basket(signal,previous,week,options,side,quintile){
     r.dailyShift=shift(daily);r.weeklyShift=shift(weekly)
   }
   const matched=rows.filter(r=>finite(r.impact)),visible=sector==='ALL'?rows:rows.filter(r=>r.sector===sector)
-  return {rows,side,daily,weekly,visible,visibleImpact:amount(visible),impact:amount(rows),matched:matched.length,
+  return {rows,side,constraint:target?null:blockedWeight(list.length,w),daily,weekly,visible,visibleImpact:amount(visible),impact:amount(rows),matched:matched.length,
     coverage:sum(matched.map(r=>r.weight)),effective:rows.length?1/sum(rows.map(r=>r.weight**2)):null,
     topImpact:amount(rows.slice(0,10)),topWeight:sum(rows.slice(0,10).map(r=>r.weight)),maxWeight:rows.length?Math.max(...rows.map(r=>r.weight)):null,
     topConcentration:sum(rows.map(r=>r.weight).sort((a,b)=>b-a).slice(0,10))}
 }
 export function screenV6(tape,options={}){
   const {i=tape.length-1,factor='momentum',market='ALL',w='vw',risks=riskMap,cut='base',withChanges=false}=options
-  check(Number.isInteger(i)&&i>0&&i<tape.length&&['vw','ew'].includes(w)&&cutsV6.includes(cut),'분류·기준일 오류')
+  check(Number.isInteger(i)&&i>0&&i<tape.length&&Object.hasOwn(weighting,w)&&cutsV6.includes(cut),'분류·기준일 오류')
   const now=signalV6(tape,i-1,{...options,withRanks:true})
   const earlier=n=>{
     if(!withChanges||i<=n||options.sectors&&!options.sectorsAt)return null

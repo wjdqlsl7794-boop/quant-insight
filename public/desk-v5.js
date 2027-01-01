@@ -38,7 +38,7 @@ function hero(kr,now,rows){
  const last=kr.at(-2),ok=rows.filter(r=>r.grade==='과거 우수 · 현재 우수')
  const bars=kr.slice(-18).map(x=>`<i class="${x.regime}" style="height:${Math.max(3,Math.abs(x.level)*30)}%;${x.level<0?'top':'bottom'}:50%" title="${x.month} · ${phases[x.regime]||'경계'} · ${signed(x.level)}"></i>`).join('')
  const good=rows.filter(s=>s.past.nExcess>=minN&&s.past.excess>threshold)
- const msg=ok.length?ok.map(s=>name(s.factor)).join(' · ')+'에서 과거와 현재 초과성과가 모두 양수입니다.':(good.length?'과거 기준을 통과한 '+good.map(s=>name(s.factor)).join(' · ')+'의 최근 1개월 성과를 확인하세요.':'과거와 현재 기준을 함께 통과한 스타일이 없습니다.')
+ const msg=ok.length?ok.map(s=>name(s.factor)).join(' · ')+'에서 과거와 현재 초과성과가 모두 양수입니다.':(good.length?'과거 기준을 통과한 '+good.map(s=>name(s.factor)).join(' · ')+'의 최근 1개월 성과를 확인하세요.':'표본 또는 초과수익 기준 미달로 판단을 보류합니다.')
  return `<section class="d5hero"><div><small>한국 칼만　/　${now.month} 관측</small><div class="d5level"><strong class="${now.regime}">${phases[now.regime]||'경계'}</strong><span>${episodes(kr).duration}개월째　·　${last?.regime===now.regime?'유지':(phases[last?.regime]||'경계')+'에서 전환'}</span></div>
  <div class="d5sub">수준 <b>${signed(now.level,3)}</b>　전월차 <b>${signed(now.delta,3)}</b></div></div>
  <div><small>최근 18개월　/　칼만 지수</small><div class="d5bars">${bars}</div><div class="d5sub">원지수 ${signed(k.level,3)} · ${phases[k.regime]||'경계'}　·　미국 참고　${phases[us?.regime]||'판정 보류'} ${us?.month||''}</div></div>
@@ -62,7 +62,7 @@ function rankBars(rows){
 }
 // Public V7: use only the dated public research cohort. No local data requests.
 let field7='excess',model7='kalman'
-const measures7={excess:'월평균 초과',mean:'월평균 수익률',ir:'연율 IR',beat:'초과 승률',hit:'상승 확률',se:'수익률 표준오차',worst:'최악 구간 MDD',nExcess:'공통 월',episodes:'발생 구간'}
+const measures7={excess:'월평균 초과',mean:'월평균 수익률',ir:'연율 IR',beat:'초과 승률',hit:'상승 확률',se:'수익률 표준오차',sd:'월간 표준편차',avgDD:'평균 구간 MDD',worst:'최악 구간 MDD',nExcess:'공통 월',episodes:'발생 구간'}
 function cross7(kr){
  const raw=koreaModel(source.macro).series
  const history=model7==='kalman'?kr:raw
@@ -78,7 +78,7 @@ function cross7(kr){
  const cell=(o,j)=>{
   const x=o[field7]
   if(!n(x))return '<td title="유효 구간 또는 분모 부족">산출 보류</td>'
-  const neutral=['se','nExcess','episodes'].includes(field7)
+  const neutral=['sd','se','nExcess','episodes'].includes(field7)
   const color=neutral?'accent':x>=center?'up':'down'
   const weight=Math.round(4+Math.abs(x-center)/max*20)
   const active=current.regime===columns[j]
@@ -89,9 +89,9 @@ function cross7(kr){
  const lead=rows.map(({r})=>({r,s:choice?.get(r.factor)})).filter(v=>n(v.s?.excess)).sort((a,b)=>b.s.excess-a.s.excess)[0]
  const scope=sample.months.filter(m=>m.month<date.slice(0,7)&&history.some(r=>r.month===m.month&&phases[r.regime]))
  const intro=lead?'동일 국면 월평균 초과 1위　'+styleButton(lead.r.factor)+' '+pn(lead.s.excess)+'　·　'+lead.s.nExcess+'개월　/　최근 1M '+pn(lead.r.active['1M'])+(lead.s.nExcess<minN?'　·　판정 표본 미달':''):'해당 국면의 공통 관측이 없습니다.'
- return '<section id="cross7" class="d5panel">'+heading('V7　/　PUBLIC RESEARCH','네 국면에서 본 스타일 성과','<div class="d5filters">'+selectors('model7',{kalman:'한국 칼만',raw:'한국 원지수'},model7)+selectors('field7',measures7,field7)+'</div>')+
+ return '<section id="cross7" class="d5panel">'+heading('PUBLIC RESEARCH　/　한국주식데이터 · QP 자체 산출','네 국면에서 본 스타일 성과','<div class="d5filters">'+selectors('model7',{kalman:'한국 칼만',raw:'한국 원지수'},model7)+selectors('field7',measures7,field7)+'</div>')+
  '<p>'+intro+'</p>'+table('phaseComparison7',['공개 스타일',...columns.map(k=>phases[k]+(current.regime===k?' · 현재':'')),'1W 초과','1M 초과','3M 초과'],body)+
- '<p class="d5fine">국면 비교표에만 모형 선택 적용 · '+current.month+' 관측 · '+(scope.length?scope[0].month+' ~ '+scope.at(-1).month:'공통월 없음')+' 동월 사후 분석 · 우측 3열은 '+date+' 기준 코스피 대비 · 월별 고정 200종목 연구 표본에 생존편향 포함 · 셀에 마우스를 올리면 표본을 확인할 수 있습니다.</p></section>'
+ '<p class="d5fine">국면 비교표에만 모형 선택 적용 · '+current.month+' 관측 · '+(scope.length?scope[0].month+' ~ '+scope.at(-1).month:'공통월 없음')+' 동월 사후 분석 · 우측 3열은 '+date+' 기준 코스피 대비 · 월별 고정 200종목 연구 표본에 생존편향 포함 · MDD는 2개월 이상 완결 구간 기준 · 셀에 마우스를 올리면 표본을 확인할 수 있습니다.</p></section>'
 }
 function briefing7(rows){
  const m=source.market.metrics
@@ -109,7 +109,7 @@ function matrix(rows,now){
  const th=['스타일','과거 순위','월평균 초과','과거 IR','초과 승률','관측 월','1W 초과','1M 초과','3M 초과','1M 순위','주간 변화','판정','섹터','관련 ETF']
  const body=rows.map(r=>`<tr data-id="${r.factor}" class="${selected===r.factor?'d5active':''}"><td>${styleButton(r.factor)}</td>${metric(r.pastRank,String)}${metric(r.past.excess)}${metric(r.past.ir,scalar)}${metric(r.past.beat,v=>percent(v,1))}<td>${r.past.nExcess}</td>${['1W','1M','3M'].map(t=>metric(r.active[t])).join('')}${metric(r.rank,String)}${metric(r.shift,v=>signed(v,0))}<td><span class="d5state ${r.grade==='판단 보류'?'pending':''}">${r.grade}</span></td>${match(r)}</tr>`).join('')
  const expanded=table('d5Returns',['스타일',...terms,'월평균','표준오차','IR','최악 구간 MDD'],rows.map(r=>`<tr><td>${styleButton(r.factor)}</td>${terms.map(t=>metric(r.recent[t])).join('')}${metric(r.past.mean)}${metric(r.past.se)}${metric(r.past.ir,scalar)}${metric(r.past.worst)}</tr>`).join(''))
- return `<section class="d5panel">${heading('01　STYLE CONFIRMATION','한국 칼만 · '+phases[now.regime]+' 국면의 과거 성과와 현재 순위',`<div class="d5filters"><label>최소 표본 <select data-select="n">${[6,12,18,24].map(i=>'<option value="'+i+'" '+(i===minN?'selected':'')+'>'+i+'개월</option>').join('')}</select></label><label>초과 기준 <select data-select="limit">${[0,.005,.01].map(i=>'<option value="'+i+'" '+(i===threshold?'selected':'')+'>'+100*i+'%p</option>').join('')}</select></label></div>`)}
+ return `<section class="d5panel">${heading('01　STYLE CONFIRMATION','한국 칼만 · '+phases[now.regime]+' 국면의 과거 성과와 현재 순위',`<div class="d5filters"><label>최소 표본 <select data-select="n">${[6,12,18,24,36].map(i=>'<option value="'+i+'" '+(i===minN?'selected':'')+'>'+i+'개월</option>').join('')}</select></label><label>초과 기준 <select data-select="limit">${[0,.005,.01].map(i=>'<option value="'+i+'" '+(i===threshold?'selected':'')+'>'+100*i+'%p</option>').join('')}</select></label></div>`)}
  ${table('d5Confirmation',th,body)}
  <div class="d5foot">${hint()}<a href="/styles.html#confirmation">절대수익률 · 위험 분석 ↗</a></div>
  <details ${wide?'open':''}><summary>기간별 절대수익률과 국면 내 위험</summary>${expanded}

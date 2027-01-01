@@ -1,5 +1,6 @@
 // All returns and weights are decimals. An index is a dated research cohort.
 // Future dates enter neither the signal nor the ranking of the constituents.
+import {legWeights,weighting,blockedWeight} from './basket-v8.js'
 import {signalV6} from './screen-v6.js'
 import {riskBundle} from './risk-snapshot.js'
 
@@ -79,7 +80,7 @@ export function indexDesk(tape,{financials=null}={}){
   }
   function run({id='value',start=20,w='vw',frequency=1,q=1,top=0,end=tape.length-1}={}){
     const idx=indexFamily.find(x=>x.id===id)
-    check(idx&&['ew','vw'].includes(w)&&[1,3,6,12].includes(frequency)&&[1,2,3,4,5].includes(q)&&
+    check(idx&&Object.hasOwn(weighting,w)&&w!=='score'&&[1,3,6,12].includes(frequency)&&[1,2,3,4,5].includes(q)&&
       [0,10,20,30,50].includes(top)&&(!top||q===1)&&!(idx.factor==='all'&&(q!==1||top)),'지수 또는 선정 방식 오류')
     check(Number.isInteger(start)&&Number.isInteger(end)&&start>=20&&end<tape.length&&start+2<=end,'21일 관측과 체결·성과일 필요')
     const out={id,version:indexVersion,w,frequency,q,top,status:'INSUFFICIENT DATA',signal:tape[start].date,
@@ -93,9 +94,11 @@ export function indexDesk(tape,{financials=null}={}){
       if(rebalance){
         const pool=pick(j,idx,q,top)
         if(pool.reason)return stop(pool.reason,signal.date)
-        const {list,n,cap,share}=pool
-        targets=new Map(list.map(r=>[r.code,{code:r.code,name:r.name,sector:r.sector,score:r.score,
-          weight:w==='ew'?1/list.length:r.cap/cap}]))
+        const {list,n,share}=pool
+        const weights=legWeights(list,w)
+        if(!weights)return stop(blockedWeight(list.length,w),signal.date)
+        targets=new Map(list.map((r,i)=>[r.code,{code:r.code,name:r.name,sector:r.sector,score:r.score,
+          weight:weights[i]}]))
         out.n=n;out.share=share;out.count=list.length
         ref=signal.date
       }

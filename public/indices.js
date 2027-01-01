@@ -1,3 +1,4 @@
+import {weighting,legWeights,blockedWeight,concentrationOf} from './basket-v8.js'
 import {loadPrices,loadHistory} from './price-cache.js'
 import {buildTape} from './stock-engine.js'
 import {definitionsV6} from './screen-v6.js'
@@ -6,7 +7,7 @@ import {safe,percent,signed,tone,plot,sparkline} from './terminal-chart.js'
 
 const root=document.getElementById('indices'),badge=document.getElementById('progress')
 const query=new URLSearchParams(location.search)
-const state={id:query.get('factor')||'composite',w:query.get('w')==='ew'?'ew':'vw',frequency:1,start:20,top:0,slippage:0,loan:0}
+const state={id:query.get('factor')||'composite',w:['cap10','cap5','ew'].includes(query.get('w'))?query.get('w'):'vw',frequency:1,start:20,top:0,slippage:0,loan:0}
 if(!indexFamily.some(x=>x.id===state.id))state.id='composite'
 const finite=Number.isFinite
 const pp=x=>signed(100*x)+'%p'
@@ -89,12 +90,13 @@ function methodology(idx){
   const formula=idx.factor==='all'?idx.count?'시총 내림차순 상위 '+idx.count+'종목':idx.market?idx.market+' 적격 보통주 전체':idx.size!==undefined?'적격 시총 순위 3등분 중 '+['상위','중위','하위'][idx.size]+'군':'적격 보통주 전체':
     idx.factor==='reversal'?'단기 약세는 최근 21일 누적수익률 하위군입니다. QP 단기 반전 지수는 약세군 매수 성과를 보며, 반전 팩터는 약세군 매수에서 강세군 매수 성과를 뺍니다.':def?.formula
   const set=desk.pick(state.end,idx,1,state.top)
-  const latest=set.reason?note(set.reason):
+  const targets=!set.reason&&legWeights(set.list,state.w)
+  const latest=set.reason?note(set.reason):!targets?note(blockedWeight(set.list.length,state.w)):
     '<p>평가일 '+tape[state.end].date+' 종가로 새로 선별하면 '+set.n+'개 중 '+set.list.length+'개입니다. 실제 편입과 구분한 신규 신호이며 해당 일자의 과거 성과에 소급하지 않습니다.</p>'+
-    '<details><summary>평가일 후보 상위 10개</summary>'+table('ixSignal',['종목','코드','점수','시총 (억원)','목표 비중'],set.list.slice(0,10).map(q=>'<tr><td>'+safe(q.name)+'</td><td>'+safe(q.code)+'</td>'+
+    '<details><summary>평가일 후보 상위 10개</summary>'+table('ixSignal',['종목','코드','점수','시총 (억원)','목표 비중'],set.list.slice(0,10).map((q,i)=>'<tr><td>'+safe(q.name)+'</td><td>'+safe(q.code)+'</td>'+
     td(idx.factor==='all'?null:q.score,v=>signed(v),false)+td(q.cap/1e8,x=>Math.round(x).toLocaleString('ko-KR'),false)+
-    td(state.w==='ew'?1/set.list.length:q.cap/set.cap,fraction,false)+'</tr>').join(''))+'</details>'
-  return '<div class="ixExplain"><b>'+safe(formula)+'</b>　'+safe(def?.window||'선정일 시가총액')+
+    td(targets[i],fraction,false)+'</tr>').join(''))+'</details>'
+  return '<div class="ixExplain" title="'+indexVersion+'"><b>'+safe(formula)+'</b>　'+safe(def?.window||'선정일 시가총액')+
     (idx.factor==='all'?'':' · '+(idx.size===undefined?'시장 기준':'규모군 내 시장 점수 순위')+' · '+(state.top?'상위 '+state.top+'개':'Q1 매수'))+latest+'</div>'
 }
 function detail(x,groups){
@@ -116,6 +118,8 @@ function detail(x,groups){
     '<a href="/methodology.html#dictionary">산식 보기 →</a></div>'
   const intro=header+tip+headline+methodology(idx)+links+(warnings.length?note(warnings.join(' · ')):'')
   const observed=x.rows.at(-1)
+  const c=observed&&concentrationOf(observed.positions)
+  const density=c?note('직전 보유 비중 · 최대 '+fraction(c.peak)+' · 상위 5개 '+fraction(c.five)+' · 상위 10개 '+fraction(c.ten)+' · HHI '+c.hhi.toFixed(4)+' · 유효 '+c.effective.toFixed(2)+'종목 · '+c.leader+' '+fraction(c.share)+' · 합계 '+fraction(c.weight)+(state.w.startsWith('cap')?' · 상한은 재선정 시 적용하며 이후 시세에 따라 달라집니다.':'')):''
   const chart=observed?block('누적 수익률','마지막 유효일 '+observed.date+' · 전일 보유 비중 적용','<div id="ixPlot"></div>'):''
   const daily=observed?block('일별 지수 원장','선정일 다음 거래일 종가 진입',
     table('ixHistory',['평가일','선정일','직전 종가일','지수값','수익률','코스피','낙폭','매매 비중'],x.rows.map(row=>
@@ -124,7 +128,7 @@ function detail(x,groups){
   const composition=observed?block('구성 종목 및 일별 기여','평가 '+observed.date+' · '+observed.positions.length+'개 · 합계 '+percent(observed.r),
     table('ixContrib',['종목','코드','섹터','선정 점수','직전 비중','1D','기여도'],[...observed.positions].sort((a,b)=>b.weight-a.weight).map(s=>'<tr><td>'+safe(s.name)+'</td><td>'+safe(s.code)+'</td><td>'+safe(s.sector||'미분류')+'</td>'+
     td(idx.factor==='all'?null:s.score,v=>signed(v),false)+td(s.weight,fraction,false)+td(s.r)+td(s.impact,bp)+'</tr>').join(''))):''
-  return intro+(observed?'<div class="ixCols">'+chart+daily+'</div>':'')+buckets(groups)+sensitivity(x,groups[4])+composition
+  return intro+(observed?'<div class="ixCols">'+chart+daily+'</div>':'')+buckets(groups)+sensitivity(x,groups[4])+density+composition
 }
 function render(){
   const idx=indexFamily.find(x=>x.id===state.id)
@@ -135,13 +139,13 @@ function render(){
   const x=state.top?run():family.find(r=>r.id===idx.id)
   const other=run({w:state.w==='vw'?'ew':'vw'})
   const groups=idx.factor==='all'||state.top?[]:[x,...[2,3,4,5].map(q=>run({q}))]
-  const filters=select('id','QP 지수',indexFamily.map(x=>[x.id,x.name]))+select('w','편입 비중',[['vw','시총가중'],['ew','동일가중']])+
+  const filters=select('id','QP 지수',indexFamily.map(x=>[x.id,x.name]))+select('w','편입 비중',Object.entries(weighting).filter(([k])=>k!=='score'))+
     select('frequency','정기 교체',[[1,'월간'],[3,'분기'],[6,'반기'],[12,'연간']])+
     select('start','최초 신호일',tape.map((x,i)=>[i,x.date]).slice(20,state.end-1))+
     select('end','평가일',tape.map((x,i)=>[i,x.date]).slice(state.start+2))+
     (idx.factor!=='all'?select('top','상세 연구',[[0,'기본 Q1'],...[10,20,30,50].map(n=>[n,'Top '+n])]):'')
   root.innerHTML='<div class="ixFilters">'+filters+'</div>'+
-    '<div class="ixMeta"><span>연구용 · '+indexVersion+' · 공개 일봉 '+tape.length+'일 · 초기 선정 후 다음 달력 구간 첫 거래일 재선정</span><a href="#ixFamily">전체 지수 비교 ↓</a></div>'+
+    '<div class="ixMeta"><span>연구용 · 공개 일봉 '+tape.length+'일 · 초기 선정 후 다음 달력 구간 첫 거래일 재선정</span><a href="#ixFamily">전체 지수 비교 ↓</a></div>'+
     (stale?note('일부 원천의 갱신이 지연됐습니다. 표시된 관측일까지만 해석하세요.'):'')+
     (!financeReady?note('정정 확인 자료 지연으로 재무 지수 산출을 보류했습니다.'):'')+
     detail(x,groups)+directory(family)+matrix(family)+
@@ -150,7 +154,7 @@ function render(){
       '<p>기준일마다 독립적으로 1,000에서 시작합니다. 이전 화면의 지수값과 이어 붙이지 않습니다. 무거래·기업행동·상장폐지 가격이 불확실하면 경로를 중단합니다. 저변동성 등 고정 표본 지수는 표본 선정일 이후만 허용합니다. 최초 공시·조정계수·배당·과거 편출입 원장이 미완성입니다.</p>'+
       '<p>현재 수익률 표본으로 1개월 이상 성과 및 12개월 이동 Sharpe·IR을 해석할 수 없습니다.</p>')
   if(x.rows.length){
-    const labels=[state.w==='vw'?'시총가중':'동일가중',state.w==='vw'?'동일가중':'시총가중','KOSPI']
+    const labels=[weighting[state.w],state.w==='vw'?'동일가중':'시총가중','KOSPI']
     plot(root.querySelector('#ixPlot'),x.rows.map((r,i)=>({date:r.date,baseDate:r.fill,values:[r.r,other.rows[i]?.r,r.bm]})),labels,{id:'idxPrice',days:0})
   }
   if(groups.length){
