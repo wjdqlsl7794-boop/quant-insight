@@ -14,6 +14,8 @@
 <script type="module" src="/intelligence.js"></script>
 <link rel="stylesheet" href="/terminal.css">
 <script type="module" src="/terminal.js"></script>
+<link rel="stylesheet" href="/desk-v5.css">
+<script type="module" src="/desk-v5.js"></script>
 </head>
 <body class="desk-index">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -67,7 +69,7 @@
     <a href="/regime.html">국면</a>
     <a href="/styles.html">스타일</a>
     <a href="/factors.html">팩터</a>
-    <a href="/stocks.html">종목</a>
+    <a href="/sectors.html">섹터</a><a href="/stocks.html">종목</a>
     <a href="/backtest.html">백테스트</a>
     <a href="/lab.html">전략 연구실</a>
     <a href="#portfolio">포트폴리오</a>
@@ -93,7 +95,7 @@
   </div>
 </div>
 <main class="wrap">
-<div id="overviewDesk" hidden></div>
+<div id="overviewDesk" hidden><div id="v5Dashboard"></div></div>
 <div id="qpHome" hidden></div>
 <div id="qpExplore" hidden><h2 id="explorer">종목 탐색</h2><div id="markets" class="tabs" role="group" aria-label="시장 선택" hidden><button data-market="ALL">전체</button><button data-market="KOSPI">KOSPI</button><button data-market="KOSDAQ">KOSDAQ</button></div><a href="#watch">관심 종목 →</a><a href="#portfolio">포트폴리오 →</a></div>
 <div id="notice" hidden><span></span><button id="noticeAction"></button></div>

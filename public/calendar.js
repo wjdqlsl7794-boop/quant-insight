@@ -1,17 +1,18 @@
 import {loadHistory} from './price-cache.js'
-const issueName={source:'공급원 오류',fred:'FRED 미확인',ecos:'ECOS 미확인',basket:'바스켓 대조 실패',delayed:'시세 지연',publish:'게시 불가',validation:'검증 실패',study:'장기 표본 보류',filings:'공시 갱신 실패'}
+const issueName={risk:'장기 위험 지표 보류',sector:'업종 분류 보류',source:'공급원 오류',fred:'FRED 미확인',ecos:'ECOS 미확인',basket:'바스켓 대조 실패',delayed:'시세 지연',publish:'게시 불가',validation:'검증 실패',study:'장기 표본 보류',filings:'공시 갱신 실패'}
 function journalTable(book,events,now){
   const {runs,releases,revisions,stale}=book
   const last=releases.at(-1),next=events.find(e=>e.when>kst(now)&&['07:00','16:15','18:00'].includes(e.when.slice(-5)))
   const message=(stale?'직전 저장본 또는 이력 조회 지연 · ':'')+
     '내부 최초 확인 '+releases.length+'개월'+(last?' · 최근 '+last.month+' ('+last.released+')':'')+' · 개정 '+(revisions?.length||0)+'건 · 원천의 초판 공표일과 구분합니다.'
   return card('검증과 게시 이력',safe(message),runs.length?table(
-    ['예약 KST','작업 시작','검증 종료','판정','시세 기준일','신규 관측','게시','원인·검증','실행 ID'],
+    ['예약 KST','작업 시작','검증 종료','판정','시세 기준일','신규 관측','계산 · 섹터','분류 대조','위험 기준일','게시','원인·검증','실행 ID'],
     runs.slice(0,20).map(r=>[r.slot==='manual'?'수동 실행':r.slot,kst(r.start).slice(5),kst(r.finish).slice(5),
       {ok:'검증 통과',partial:'일부 지연',failed:'실패'}[r.status],r.asOf||'독립 점검',
-      r.changed==null?'비교 전':r.changed?'갱신':'동일',r.published?r.newEdition?'게시':'기존본 확인':'미게시',
+      r.changed==null?'비교 전':r.changed?'갱신':'동일',r.calculated?(r.sectors?Number(r.sectors)+'개 업종 · '+Number(r.mapped)+'종목':'계산 확인'):'기록 없음',
+      r.profilePublished?'신규 '+Number(r.profileAdded)+'회 · '+r.profileDate:r.profileCheck==='unchanged'?'변동 없음 · '+r.profileDate:r.profileCheck||'대상 외',r.riskAsOf||'추가 기록 없음',r.published?r.newEdition?'게시':'기존본 확인':'미게시',
       r.issues.map(i=>issueName[i]||'기록 확인').join(' · ')||(r.pairs?r.pairs+' 조합 확인':'이상 미검출'),r.id]))
-    :'아직 확인된 V4 검증 이력이 없습니다.')+
+    :'아직 확인된 검증 이력이 없습니다.')+
     '<p class="fine">다음 게시 재확인 '+safe(next?.when||'일정 확인 중')+' KST · 신규는 직전 게시 대비 시세일 또는 국면월의 진전입니다. 안정성 평가는 예약 운용 20거래일 이후 별도 실시합니다.</p>'
 }
 import {kst,schedule,marketDay} from './calendar-engine.js'

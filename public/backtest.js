@@ -1,3 +1,4 @@
+import {orderRows} from './sort-v5.js'
 import {simulate,defaults,kinds,factors,phases,monthly,firstUsable,summarize,validateHistory,revisedHistory,regimeWindow,studyLegs,studyWindows,isStudy} from './backtest-engine.js'
 import {safe,percent,signed,tone,buttons} from './terminal-chart.js'
 import {buildTape,scoreStocks} from './stock-engine.js'
@@ -529,3 +530,17 @@ async function load(){
 }
 $('#refresh').onclick=load
 load()
+
+root.addEventListener('qp-reorder',event=>{
+  const panel=event.target.closest('.btTable')
+  const list=panel&&pages[panel.dataset.list]
+  if(!list)return
+  event.preventDefault()
+  const {i,desc}=event.detail
+  list.items=orderRows(list.items,i,desc,(row,k)=>String(row[k]??'').replace(/<[^>]*>/g,'').trim())
+  list.start=0
+  panel.querySelector('tbody').innerHTML=rowsHTML(list.items.slice(0,pageSize))
+  panel.querySelector('span[aria-live]').textContent='1~'+pageSize+' / '+list.items.length
+  panel.querySelector('[data-step="-1"]').disabled=true
+  panel.querySelector('[data-step="1"]').disabled=false
+})

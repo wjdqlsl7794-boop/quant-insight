@@ -16,6 +16,8 @@
 <link rel="stylesheet" href="/intelligence.css">
 <link rel="stylesheet" href="/terminal.css">
 <script type="module" src="/terminal.js"></script>
+<link rel="stylesheet" href="/desk-v5.css">
+<script type="module" src="/desk-v5.js"></script>
 </head>
 <body class="desk-styles">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -35,7 +37,7 @@
     <a href="/regime.html">국면</a>
     <a href="/styles.html" aria-current="page">스타일</a>
     <a href="/factors.html">팩터</a>
-    <a href="/stocks.html">종목</a>
+    <a href="/sectors.html">섹터</a><a href="/stocks.html">종목</a>
     <a href="/backtest.html">백테스트</a>
     <a href="/lab.html">전략 연구실</a>
     <a href="/#portfolio">포트폴리오</a>
@@ -55,9 +57,10 @@
     <div class="heading"><div class="titleBlock"><h1>스타일 &amp; ETF</h1></div></div>
   </div>
 </div>
-<main class="wrap"><div class="v3links"><a href="/regime.html#performance">한국 국면별 스타일 성과</a><a href="/stocks.html">매수·매도 종목</a><a href="/backtest.html">전략 검증</a><a href="/methodology.html#style">산출 기준</a></div>
+<main class="wrap"><div class="v3links"><a href="#spreads">V5 매수·매도 비교</a><a href="/regime.html#performance">한국 국면별 스타일 성과</a><a href="/stocks.html">매수·매도 종목</a><a href="/backtest.html">전략 검증</a><a href="/methodology.html#style">산출 기준</a></div>
   <p role="status" id="alert"></p>
   <div class="switches" id="universe"></div>
+  <div id="v5Styles"></div>
   <section id="strategy" aria-label="공개 스타일 분석"></section>
   <section id="longStudy"></section>
   <section id="local" hidden>

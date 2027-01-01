@@ -45,7 +45,8 @@ export function ingest(db,data,at=new Date().toISOString()){
     return {added,corrected}
   }catch(err){db.exec('rollback');throw err}
 }
-export async function collect(db,{limit=codes.length,force=false}={}){
+export async function collect(db,{limit=codes.length,force=false,deadline=Infinity}={}){
+  if(Date.now()>=deadline)throw Error('BACKFILL_BUDGET')
   const index=await download('market_index_history.json'),now=new Date()
   const market=indexSeries(index,new Date(+now+32400000).toISOString().slice(0,10))
   const last=market.at(-1).date
@@ -62,6 +63,7 @@ export async function collect(db,{limit=codes.length,force=false}={}){
   for(let offset=0;offset<todo.length;offset+=10){
     const page=todo.slice(offset,offset+10)
     for(const code of page){
+      if(Date.now()>=deadline)throw Error('BACKFILL_BUDGET')
       try{
         const diff=ingest(db,await stockHistory(code))
         added+=diff.added;corrected+=diff.corrected;done++

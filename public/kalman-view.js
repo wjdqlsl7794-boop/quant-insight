@@ -163,8 +163,8 @@ function checks(d,revisions){
   }
   const revisionsTable=revisions?.length?'<details><summary>원지수 개정 이력　'+revisions.length+'건</summary>'+
     table('원지수 개정',['확인 시각 UTC','대상 월','개정 전','개정 후'],revisions.toReversed().map(x=>[safe(x.checkedAt?.slice(0,16).replace('T',' ')),safe(x.month),val(x.before),val(x.after)]))+'</details>':''
-  const scores=study.rows.length?table('전진 검증 오차',['검증 구간','검증월','직전 원값','고정 반감기','초기 추정','확장 추정','이동 추정'],[
-    [study.rows[0].month+' ~ '+study.rows.at(-1).month,study.rows.length+'개월',...['raw','fixed','initial','expanding','rolling'].map(key=>fixed(study.rmse[key],4))]]):note('연속 '+(TRAIN_MONTHS+1)+'개월부터 검증합니다.')
+  const scores=study.rows.length?table('전진 검증 오차',['오차','검증 구간','검증월','직전 원값','고정 반감기','초기 추정','확장 추정','이동 추정'],['rmse','mae'].map(metric=>
+    [metric.toUpperCase(),study.rows[0].month+' ~ '+study.rows.at(-1).month,study.rows.length+'개월',...['raw','fixed','initial','expanding','rolling'].map(key=>fixed(study[metric][key],4))])):note('연속 '+(TRAIN_MONTHS+1)+'개월부터 검증합니다.')
   return '<details class="termCard kfChecks"><summary>국면 전환 및 모형 검증　<span>연평균 '+fixed(d.baseline.perYear)+' → '+fixed(d.state.perYear)+'회 · 판정 일치 '+d.matched+' / '+d.common+'개월'+(d.common?' ('+fixed(100*d.matched/d.common,1)+'%)':'')+'</span></summary>'+
     '<div class="kfTransitions">'+transitionTable(d.matrices[0],'원지수 · 국면 전이 확률')+transitionTable(d.matrices[1],'칼만 · 국면 전이 확률')+'</div>'+
     note('각 행은 직전월 국면, 열은 다음 관측월 국면입니다. 연속 두 달이 모두 분류된 사례의 비율입니다. 대각선은 같은 국면이 유지된 비율입니다. 각 행의 표본 수가 작아 향후 확률로 해석하기 어렵습니다.')+
@@ -173,7 +173,7 @@ function checks(d,revisions){
     note('원지수가 그 상태를 유지하는 동안 칼만이 같은 상태에 진입한 경우만 비교합니다. 방향 전환은 전월차의 부호 변화입니다. 공식 경기 정점·저점 대비 시차는 확인되지 않았습니다.')+
     '<h3>반감기별 민감도</h3>'+sensitive+note('한국 연구 모형은 반감기 2개월을 고정합니다. 첫 달, 결측 뒤 첫 달, 수준 또는 전월차가 0인 달은 국면을 부여하지 않습니다.')+
     '<h3>표본 외 전진 검증 · 다음 달 원지수 예측 오차</h3>'+scores+
-    note('최신 개정 자료에서 한 달 앞 원지수의 평균제곱근오차(RMSE)를 비교합니다. 작을수록 예측 오차가 적습니다. 초기 추정은 첫 24개월, 확장 추정은 직전 월까지 전체, 이동 추정은 직전 24개월 안의 23개 오차로 반감기를 선택합니다. 모두 신호일 이후의 자료를 제외합니다.')+
+    note('최신 개정 자료에서 한 달 앞 원지수의 평균제곱근오차(RMSE)와 평균절대오차(MAE)를 비교합니다. 작을수록 예측 오차가 적습니다. 초기 추정은 첫 24개월, 확장 추정은 직전 월까지 전체, 이동 추정은 직전 24개월 안의 23개 오차로 반감기를 선택합니다. 모두 신호일 이후의 자료를 제외합니다.')+
     note('새 자료의 최초 공표 시점과 당시 원본을 확인할 수 없어 투자성과를 판단하지 않았습니다. 개정 시 해당 월부터 다시 계산합니다. 공표 당시 검증이 끝날 때까지 한국 원지수를 기준으로 유지합니다.')+revisionsTable+'</details>'
 }
 
