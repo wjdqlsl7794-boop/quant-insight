@@ -18,4 +18,13 @@
 
 ## 확인 이력
 
-로컬 코드 8bc8ea1, Node 347건 통과. 로컬 Preview와 원격 운영은 별도 검증 대상이다. 아래에 확인된 배포만 기록한다.
+[PR 8](https://github.com/wjdqlsl7794-boop/quant-insight/pull/8)의 로컬 검증본과 원격 파일 트리가 일치했다. V6 베이스 10f077c944b4c1beffd250d9138d47711d97486b에서 Node 347건, 서버 보완 이후 [349건](V6_REGRESSION_TEST_REPORT.md)을 통과했다. 기존 포트폴리오와 비밀값을 읽어 대조하지 않았다. 원장·인증·포트폴리오 저장소를 초기화하거나 이관하지 않았다.
+
+| 구분 | 검증한 배포 | 결과 |
+|---|---|---|
+| V6 첫 전환 | [Render 10f077c](https://dashboard.render.com/web/srv-dcqqbeflot8c7394kd8g/deploys/dep-dcrlujbl550s73b6de2g) · [Vercel EeK6capY](https://vercel.com/quant-team/quantport/EeK6capYqT7Hgq3SthaDQUCErpGx) | Live / Ready. 공개 106개 파일 바이트 일치. [실행 원장](V6_AUTOMATION_RUNBOOK.md) 확인 |
+| ETF 진단 | [Render 61b45c5](https://dashboard.render.com/web/srv-dcqqbeflot8c7394kd8g/deploys/dep-dcrm3clckfvc73db8nq0) | 기초지수명 검증 단계 확인 |
+| ETF 격리 | [6c99ed009334b4fae8541d7eadf08cc6bc91e468](https://github.com/wjdqlsl7794-boop/quant-insight/commit/6c99ed009334b4fae8541d7eadf08cc6bc91e468) · [Render](https://dashboard.render.com/web/srv-dcqqbeflot8c7394kd8g/deploys/dep-dcrm4jnb9u1s73b1d9t0) | 관리자 종가 1,205개. [설정 반영 배포](https://dashboard.render.com/web/srv-dcqqbeflot8c7394kd8g/deploys/dep-dcrm7sajnfac739ak3p0)에서 같은 수 재확인 |
+| 화면 보완 | [a1d49193e4e56b6a04da1a944d6e76d0255c2376](https://github.com/wjdqlsl7794-boop/quant-insight/commit/a1d49193e4e56b6a04da1a944d6e76d0255c2376) · [Vercel 92iJcNmE](https://vercel.com/quant-team/quantport/92iJcNmEE2K9QZTtoHNpasvn1gsc) | Ready. 6c99ed0 대비 public/sectors.js와 public/etf.js만 변경. API 코드 동일 |
+
+기존 Vercel 프로젝트의 Drop 방식이므로 Git 커밋은 소스 대조 기준이다. 첫 ZIP SHA-256은 8dd712686dbcf38f5198a03e4abd1a3ebb3da15e97f8d4f83a600f407f9f94e6, 화면 보완 ZIP은 1915089adce3f3127d3fbae561ac72747ce7ce00e83b0e39e28da2691acdc889다. 두 파일 모두 공개 배포용 124개 경로만 담았다. API 키, 원시 데이터, SQL 파일과 연구 문서는 포함하지 않았다. 로컬 Preview를 사용했고 별도 Vercel Preview 환경을 제작하지 않았다. 마지막 빌드의 경고 1건은 npm이 cache-dir 환경 설정을 인식하지 못한다는 내용이다. 빌드와 배포는 성공했다. 최종 Vercel 정적 106개 중 106개가 일치했다. 단계별 결과는 [화면 검사](V6_UI_QA.md)와 [공급원 대조](V6_DATA_PROVIDER_MATRIX.md)를 참조한다.
