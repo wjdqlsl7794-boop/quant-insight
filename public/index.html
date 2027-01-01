@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="/ui.css">
 <script src="/app.js" type="module"></script>
 <link rel="stylesheet" href="/research.css">
+<link rel="stylesheet" href="/intelligence.css">
+<script type="module" src="/intelligence.js"></script>
 </head>
 <body class="desk-index">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -61,9 +63,8 @@
     <a href="/regime.html">국면</a>
     <a href="/styles.html">스타일</a>
     <a href="/factors.html">팩터</a>
-    <a href="/data.html" id="dataLink">데이터</a>
     <a href="#portfolio">포트폴리오</a>
-    <a href="#watch">관심</a>
+    <a href="/data.html" id="dataLink">데이터</a>
   </nav>
   <div class="topright">
     <button id="settings" title="데이터 연결" aria-label="데이터 연결"><span id="state">연결 확인 중</span><svg aria-hidden="true"><use href="#gear"/></svg></button>
@@ -74,17 +75,17 @@
 <div class="cover">
   <div class="wrap">
     <div class="folio"><i aria-hidden="true"></i>Quantitative Research</div>
-    <div class="edition" lang="en">Market Insight</div>
+    <div class="edition" lang="en">Market Intelligence</div>
     <div class="heading">
-  <div class="titleBlock"><h1 id="title">시장 현황</h1><div class="asof"><svg aria-hidden="true"><use href="#calendar"/></svg><span id="date">종가 확인 중</span></div></div>
-  <div id="markets" class="tabs" role="group" aria-label="시장 선택" hidden><button data-market="ALL">전체</button><button data-market="KOSPI">KOSPI</button><button data-market="KOSDAQ">KOSDAQ</button></div>
+  <div class="titleBlock"><h1 id="title">시장 브리핑</h1><div class="asof"><svg aria-hidden="true"><use href="#calendar"/></svg><span id="date">종가 확인 중</span></div></div>
+
   <div class="buttons"><button id="refresh" aria-label="새로고침" title="새로고침"><svg><use href="#reload"/></svg></button><button id="export" aria-label="CSV 저장" title="CSV 저장" hidden><svg><use href="#download"/></svg><span>CSV 저장</span></button></div>
 </div>
   </div>
 </div>
 <main class="wrap">
-<div id="brief" hidden></div>
-<script type="module" src="/brief.js"></script>
+<div id="qpHome" hidden></div>
+<div id="qpExplore" hidden><h2 id="explorer">종목 탐색</h2><div id="markets" class="tabs" role="group" aria-label="시장 선택" hidden><button data-market="ALL">전체</button><button data-market="KOSPI">KOSPI</button><button data-market="KOSDAQ">KOSDAQ</button></div><a href="#watch">관심 종목 →</a><a href="#portfolio">포트폴리오 →</a></div>
 <div id="notice" hidden><span></span><button id="noticeAction"></button></div>
 <section id="fetching" role="status"><span></span><b>코스피·코스닥 종가를 불러오고 있습니다.</b></section>
 <section class="summary" aria-label="요약" hidden>

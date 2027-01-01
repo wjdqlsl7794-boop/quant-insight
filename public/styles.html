@@ -12,6 +12,8 @@
 <link rel="stylesheet" href="/factors.css">
 
 <link rel="stylesheet" href="/research.css">
+<link rel="stylesheet" href="/style-lab.css">
+<link rel="stylesheet" href="/intelligence.css">
 </head>
 <body class="desk-styles">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -30,9 +32,8 @@
     <a href="/regime.html">국면</a>
     <a href="/styles.html" aria-current="page">스타일</a>
     <a href="/factors.html">팩터</a>
-    <a href="/data.html" id="dataLink">데이터</a>
     <a href="/#portfolio">포트폴리오</a>
-    <a href="/#watch">관심</a>
+    <a href="/data.html" id="dataLink">데이터</a>
   </nav>
   <div class="topright">
     <button id="theme" class="icon" aria-label="다크 모드" title="다크 모드"><svg><use href="#moon"/></svg></button>
@@ -43,14 +44,15 @@
   <div class="wrap">
     <div class="folio"><i aria-hidden="true"></i>Quantitative Research</div>
     <div class="edition" lang="en">Style Strategy</div>
-    <div class="heading"><div class="titleBlock"><h1>스타일 &amp; ETF</h1></div><button id="upload">미국 ETF 가져오기</button>
-    <input id="file" type="file" accept=".csv,text/csv" hidden></div>
+    <div class="heading"><div class="titleBlock"><h1>스타일 &amp; ETF</h1></div></div>
   </div>
 </div>
 <main class="wrap">
   <p role="status" id="alert"></p>
   <div class="switches" id="universe"></div>
-  <section id="local">
+  <section id="strategy" aria-label="공개 스타일 분석"></section>
+  <section id="local" hidden>
+    <p class="fine">기존 자료 · 이 브라우저의 국내 파일과 미국 Model B 국면으로 계산한 사후 분석입니다. 공개 한국 국면과 별도로 표시합니다.</p>
     <details class="panel guide" id="localGuide">
       <summary>국내 분석 자료 관리</summary>
       <p id="krInfo" role="status"></p>
@@ -59,11 +61,6 @@
       <div class="bar"><button class="primary" id="krLoad">국내 CSV 가져오기</button><button id="krRemove" hidden>국내 분석 자료 삭제</button><input id="krFiles" type="file" accept=".csv,text/csv" multiple hidden></div>
     </details>
     <div id="indexView"></div>
-    <section class="panel" id="size"><div class="row"><h2>국내 시가총액별 성과</h2><span id="sizeDate" class="fine">종가 확인 중</span></div>
-      <div id="sizeGrid"></div>
-      <p class="fine pad">코스피·코스닥 종목을 전일 추정 시가총액 순으로 3등분했습니다. 당일 시가총액을 1 + 등락률로 나눠 전일 값을 추정합니다. 상장 주식 수 변동은 반영하지 않습니다. KRX 공식 규모 지수와 구성이 다릅니다.</p>
-    </section>
-
     <div id="portfolioView" hidden></div>
     <footer>자료　한국 주식 국면 · WMI500 · WISE · 한국거래소 통계정보 · FnGuide · <a class="ref" href="https://www.koreafactors.com/" rel="noreferrer" target="_blank">이현열의 Kimchi Data Library ↗</a> · <a class="ref" href="https://aikstockdata.com/" rel="noreferrer" target="_blank">한국주식데이터 ↗</a> · 금융위원회 공공데이터포털</footer>
   </section>
@@ -79,7 +76,7 @@
       <div class="panel" id="krxTable"></div><p class="fine pad" id="krxNote"></p>
     </div>
     <section id="historyTools" hidden>
-      <div class="row tools"><h2>KRX 월말 지수와 경기국면</h2><button id="histLoad">월말 이력 불러오기</button></div>
+      <div class="row tools"><h2>KRX 월말 지수와 미국 Model B 국면</h2><button id="histLoad">월말 이력 불러오기</button></div>
       <p class="fine" id="histNote" role="status"></p>
       <div id="historyView"></div>
     </section>
@@ -89,6 +86,8 @@
     <div id="usData"></div>
     <details id="fileGuide" class="panel guide"><summary>미국 ETF 자료 관리</summary><p>RI_US 월초 자료를 convert-style.py로 변환한 CSV를 선택하세요. 가격 수익률은 소수 기준이며, 이 브라우저에서만 사용합니다. 새 파일은 기존 파일을 대체합니다.</p>
     <p>열 순서　date,IVE,IVW,IVV,IJH,IWM,MTUM,VYM,SPLV,QUAL,PKW,GURU,SPX</p>
+    <button id="upload">미국 ETF 가져오기</button>
+    <input id="file" type="file" accept=".csv,text/csv" hidden>
     <button id="remove" hidden>저장 자료 삭제</button></details>
   </section>
 </main></body></html>

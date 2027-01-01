@@ -12,6 +12,9 @@
 <link rel="stylesheet" href="/factors.css">
 <link rel="stylesheet" href="/regime.css">
 <link rel="stylesheet" href="/research.css">
+<link rel="stylesheet" href="/intelligence.css">
+<script type="module" src="/intelligence.js"></script>
+<link rel="stylesheet" href="/macro-desk.css">
 </head>
 <body class="desk-regime">
 <svg xmlns="http://www.w3.org/2000/svg" hidden>
@@ -30,9 +33,8 @@
     <a href="/regime.html" aria-current="page">국면</a>
     <a href="/styles.html">스타일</a>
     <a href="/factors.html">팩터</a>
-    <a href="/data.html" id="dataLink">데이터</a>
     <a href="/#portfolio">포트폴리오</a>
-    <a href="/#watch">관심</a>
+    <a href="/data.html" id="dataLink">데이터</a>
   </nav>
   <div class="topright">
     <button id="theme" class="icon" aria-label="다크 모드" title="다크 모드"><svg><use href="#moon"/></svg></button>
@@ -42,15 +44,19 @@
 <div class="cover">
   <div class="wrap">
     <div class="folio"><i aria-hidden="true"></i>Quantitative Research</div>
-    <div class="edition" lang="en">Macro Strategy</div>
+    <div class="edition" lang="en">Regime Strategy</div>
     <div class="heading">
     <div class="titleBlock"><div><h1>경기국면</h1></div>
-    <span class="badge">US · Model B</span></div>
-    <button id="importToggle" aria-controls="source" aria-expanded="true">원자료 관리</button>
+    <span class="badge">한국 · 미국</span></div>
+    <button id="qpRefresh">새로고침</button>
   </div>
   </div>
 </div>
 <main class="wrap">
+  <div id="qpModels"></div>
+  <div id="qpGraphs"></div>
+  <div id="qpPulse"></div>
+  <details id="qpLegacy"><summary>기존 미국 Model B · 브라우저 보관 자료와 복구</summary><button id="importToggle" aria-controls="source" aria-expanded="true">원자료 관리</button>
   <section id="source" class="panel">
     <div><h2>월별 원자료</h2>
       <p class="fine">사용 권한이 있는 CSV를 가져오세요. 이 브라우저에만 저장하며, 같은 달은 새 값이 있는 칸만 갱신합니다.</p></div>
@@ -109,6 +115,7 @@
     <p>원지수에 순방향 칼만 필터를 적용합니다. 지수와 전월차가 모두 양수이면 확장, 양수와 음수이면 둔화, 모두 음수이면 수축, 음수와 양수이면 회복입니다. 첫 달과 0 경계에서는 방향을 판정하지 않습니다.</p>
     <p>마지막 미완성월의 관측값도 지표별 표준화에 들어갑니다. 11개가 모두 있는 달까지만 지수를 표시합니다. 과거 점수는 새 표본과 자료 개정에 따라 바뀝니다. 당시 발표 시점의 매매 신호로 해석할 수 없습니다.</p>
     <p>ISM 제조업·서비스업, Conference Board 미국 소비자신뢰, Bloomberg 미국채 금리와 손익분기 인플레이션, S&amp;P 500 BEst EPS 12개월 선행 전년비, 연준 H.15, Bloomberg Baa OAS, BofA GFSI를 기준으로 합니다. ECOS의 국내 지표는 포함하지 않습니다.</p>
+  </details>
   </details>
   <footer><div><span id="macroCredit"></span> <a class="ref" href="https://fred.stlouisfed.org/docs/api/terms_of_use.html" target="_blank" rel="noopener noreferrer">이 서비스를 이용하면 FRED® API 이용약관에 동의하게 됩니다. ↗</a></div></footer>
 </main>

@@ -1,0 +1,34 @@
+.labSplit{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.labPlot{padding:10px 16px 16px;max-width:810px;margin:auto}
+.labPlot svg:not([hidden],#mesh,#entryWave){display:block;width:100%;height:auto;stroke:none;fill:var(--muted);font:500 12px -apple-system,BlinkMacSystemFont,sans-serif;cursor:crosshair;touch-action:pan-y}
+.labLegend{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px 15px;margin-top:9px;min-height:37px}
+.labLegend span{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:570;font-variant-numeric:tabular-nums}
+.labLegend span::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--series)}
+.labStatus{display:flex;align-items:center;justify-content:space-between;margin:0 20px 11px;gap:8px}
+.labStatus button{font-size:12px;height:29px}
+#strategy .sectionHead,#factorDesk .sectionHead,#spread .sectionHead{flex-wrap:wrap}
+#strategy .deskTabs{max-width:100%;overflow:auto}
+#strategy .reportGrid,#factorDesk .reportGrid{font-variant-numeric:tabular-nums}
+#strategy .reportGrid tr>td:first-child,#spread .reportGrid tr>td:first-child{min-width:100px}
+#strategy .deskTabs button{padding:0 11px}
+#strategy .ribbon strong,#spread .ribbon strong,#factorDesk .ribbon strong{font-size:clamp(17px,1.75vw,23px)}
+#universe .tabs{grid-template-columns:repeat(5,1fr)}
+#universe .tabs button{flex-grow:0}
+#styleEmpty{margin:14px 0}
+#legacyButton{display:flex;justify-content:flex-end;margin-top:16px}
+#legacyButton button{font-size:13px}
+#blank .glossary{margin-bottom:0}
+.desk-styles .cover .wrap,.desk-factors .cover .wrap{padding:13px 0}
+@media(max-width:880px){
+  .labSplit{grid-template-columns:1fr;gap:0}
+  .labPlot{padding:8px 10px 12px}
+  #strategy .deskTabs button{padding-inline:9px;font-size:12px}
+}
+@media(max-width:580px){
+  #universe .tabs{display:flex;overflow:auto;min-width:0}
+  #universe .tabs button,#universe .tabs button:not([aria-pressed=true]){font-size:12px;flex:1;padding-inline:4px}
+  #strategy .ribbon strong,#spread .ribbon strong,#factorDesk .ribbon strong{font-size:16px}
+  #strategy .deskTabs button{padding-inline:7px;font-size:11px}
+  .labLegend span{font-size:11px}
+  .labPlot svg:not([hidden],#mesh,#entryWave){font-size:14px}
+}

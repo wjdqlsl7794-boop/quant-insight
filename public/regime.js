@@ -266,4 +266,4 @@ catch {alertUser('브라우저의 저장 자료를 읽지 못했습니다.',true
 source(!local.length)
 render()
 $('#reloadFred').onclick=refresh
-refresh()
+$('#qpLegacy').addEventListener('toggle',()=>{if($('#qpLegacy').open&&!items.length)refresh()})
