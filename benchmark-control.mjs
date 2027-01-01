@@ -5,7 +5,7 @@ export function fscControl({env,fetchControl,fetchImpl,clock,minimumCount}) {
   let minute = -1, starts = 0
   const fail = (reason,status=503) => ({status,reason})
   async function load(date) {
-    const key = env.DATA_GO_KR_KEY?.trim()
+    const key = (env.BENCHMARK_FSC_CONTROL_ONLY === '1' ? env.BENCHMARK_FSC_CONTROL_KEY : env.DATA_GO_KR_KEY)?.trim()
     if (!key) return fail('UNIVERSE_CONTROL_NOT_CONFIGURED')
     let proof, rows
     const day = date.replaceAll('-','')
