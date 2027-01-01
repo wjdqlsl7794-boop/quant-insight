@@ -287,6 +287,10 @@ function render() {
 function reset() {
   view=Object.hasOwn(pages,location.hash.slice(1))?location.hash.slice(1):'market'
   const overview=publicView&&(!location.hash||location.hash==='#overview')
+  if(document.body.dataset.view!==view)try{
+    const old=JSON.parse(sessionStorage.getItem('qp.v5.list.'+view))
+    if(old&&columns().some(([id])=>id===old.field)&&typeof old.desc==='boolean'){field=old.field;desc=old.desc}
+  }catch{}
   document.body.dataset.view=overview?'overview':view
   $('#overviewDesk').hidden=!overview
   $('#qpHome').hidden=overview||view!=='market'||!publicView
@@ -388,7 +392,7 @@ document.addEventListener('click',e=>{
   else if(d.area) area=d.area
   else if(d.clear==='query') {term='';$('#query input').value='';market='ALL';bin=null;page=1}
   else if(d.page) {page=+d.page;$('.panel').scrollIntoView({block:'start'})}
-  else if(d.sort) {desc=field===d.sort?!desc:d.sort!=='name';field=d.sort;page=1}
+  else if(d.sort) {desc=e.detail>=2||field!==d.sort||!desc;field=d.sort;page=1;try{sessionStorage.setItem('qp.v5.list.'+view,JSON.stringify({field,desc}))}catch{}}
   else if(d.market) {market=d.market;page=1;bin=null}
   else if(d.bin!==undefined) {bin=bin===+d.bin?null:+d.bin;page=1}
   else if(d.clear) {bin=null;page=1;$('#query input').focus({preventScroll:true})}

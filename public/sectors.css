@@ -1,0 +1,54 @@
+#sectors{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;font-variant-numeric:tabular-nums}
+#sectors :is(p,small,label,summary){font-size:12px;line-height:1.65;color:var(--muted)}
+#sectors .termCard{padding:17px 20px;min-width:0}
+#sectors section p{margin-top:10px}
+#sectors .secFilters,#sectors .secCols,#sectors .secStack,#sectors .secSummary{display:grid;gap:14px}
+#sectors .secFilters{grid-template-columns:repeat(6,minmax(0,1fr))}
+#sectors label{display:grid;gap:4px}
+#sectors select{width:100%;min-width:0;height:36px;font-size:13px;padding:0 9px;color:var(--ink);background:var(--card);border-radius:7px;border:1px solid var(--edge)}
+#sectors .secCols{grid-template-columns:repeat(2,minmax(0,1fr))}
+#sectors .secStack{grid-template-columns:minmax(0,1fr);align-content:start}
+#sectors .secSummary{grid-template-columns:repeat(3,minmax(0,1fr))}
+#sectors .secSummary>div{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;padding:16px 20px;border:1px solid var(--edge);border-radius:12px;background:linear-gradient(110deg,var(--highlight),var(--card) 80%)}
+#sectors .secSummary span:first-child{grid-column:1/-1;color:var(--muted);font-size:12px}
+#sectors .secSummary :is(strong,button){font-size:18px}
+#sectors .termHead,#sectors .secHeading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:12px}
+#sectors .secHeading{margin:4px 0}
+#sectorPicks>p{margin:6px 0 12px}
+#sectors h2{font-size:17px;font-weight:680;letter-spacing:-.03em}
+#sectors .reportGrid{overflow:auto;border-radius:8px;border:1px solid var(--line);max-height:455px}
+#sectors table{width:100%;min-width:0;white-space:nowrap;font-size:13px}
+#sectors th{position:sticky;top:0;background:var(--shade);z-index:2;color:var(--muted)}
+#sectors :is(td,th){text-align:right;padding:9px 11px;height:auto;border-bottom:1px solid var(--line)}
+#sectors :is(td,th):first-child{text-align:left}
+#sectors #secRank :is(td,th):nth-child(2){text-align:left}
+#sectors #secHeat td:first-child{position:sticky;left:0;background:var(--card);z-index:1}
+#sectors :is(.secLink,#secHeat button:not(.qpSort),.secBar,.secMap button){height:auto;min-width:0;background:none;border:none;color:inherit;font:inherit;padding:0;cursor:pointer;display:block}
+#sectors #secHeat button:not(.qpSort){width:100%;text-align:right}
+#sectors #secHeat small{display:block;line-height:1.3;font-size:10px;color:var(--text);margin-top:3px}
+#sectors :is(.secLink,a){text-align:left;font-weight:620;color:var(--accent)}
+#sectors .secLink:hover,#sectors a:hover{text-decoration:underline}
+#sectors .secMap{position:relative;aspect-ratio:100/65;overflow:hidden;border-radius:7px}
+#sectors .secMap button{position:absolute;background:color-mix(in srgb,var(--tint) var(--mix),var(--shade));border:1px solid var(--card);border-radius:4px;text-align:center;overflow:hidden;line-height:1.5;font-weight:600;font-size:12px;white-space:nowrap;text-overflow:ellipsis}
+#sectors .secMap b{display:block;font-size:13px}
+#sectors .secMap button:hover{border-color:var(--accent)}
+#sectors #secBars{display:grid;gap:7px;margin-top:14px}
+#sectors .secBar{display:grid;grid-template-columns:120px 1fr 82px;gap:7px;align-items:center;width:100%;text-align:left;font-size:12px;line-height:1.6}
+#sectors .secBar span{color:var(--text)}
+#sectors .secBar i{display:block;position:relative;height:10px;background:var(--shade);border-radius:3px}
+#sectors .secBar b{position:absolute;top:0;bottom:0;background:currentColor;border-radius:3px}
+#sectors .secBar strong{text-align:right}
+#sectors .qpUp{color:var(--up)}
+#sectors .qpDown{color:var(--down)}
+#sectors .secSync{display:flex;align-items:center;gap:8px}
+#sectors input[type=checkbox]{width:15px;height:15px;accent-color:var(--accent)}
+#sectors .secPlot{width:100%;height:auto;display:block;overflow:visible}
+#sectors .secPlot text{font-size:11px;fill:var(--muted)}
+#sectors .secPlot g text{fill:var(--ink)}
+#sectors .secPlot path{stroke:var(--line);stroke-width:1;fill:none}
+#sectors .secPlot path.axis{stroke:var(--quiet)}
+#sectors .secPlot g,#sectors summary{cursor:pointer}
+#sectors details{margin-top:10px}
+#sectors .secPlot g:is(:focus,:hover) circle{stroke:var(--ink);stroke-width:2}
+@media(max-width:1040px){#sectors .secFilters{grid-template-columns:repeat(3,minmax(0,1fr))}#sectors .secCols{grid-template-columns:minmax(0,1fr)}#sectors .secSummary :is(strong,button){font-size:15px}}
+@media(max-width:740px){#sectors .secSummary{grid-template-columns:1fr;gap:7px}#sectors .secSummary>div{padding:10px 14px}#sectors .secFilters{grid-template-columns:repeat(2,minmax(0,1fr))}#sectors .termCard{padding:14px 11px}#sectors .secBar{grid-template-columns:96px 1fr 66px;font-size:11px}#sectors .secMap button,#sectors .secMap b{font-size:10px}#sectors .secPlot text{font-size:12px}}

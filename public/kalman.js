@@ -130,7 +130,8 @@ export function forecastStudy(raw,candidates=sensitivitySteps.map(h=>kalmanSerie
   const rmse=Object.fromEntries(['raw','fixed','initial','expanding','rolling'].map(k=>[
     k,rows.length?Math.sqrt(mean(rows.map(r=>(r.actual-r.prediction[k])**2))):null
   ]))
-  return {rows,rmse}
+  const mae=Object.fromEntries(Object.keys(rmse).map(k=>[k,rows.length?mean(rows.map(r=>Math.abs(r.actual-r.prediction[k]))):null]))
+  return {rows,rmse,mae}
 }
 export function kalmanDiagnostics(raw){
   const candidates=sensitivitySteps.map(h=>kalmanSeries(raw,h))

@@ -276,7 +276,7 @@ export function mountStyles(root){
     const items=stylePerformance(styles,w,period,levels,relative)
     const asOf=items[0]?.rows.at(-1)?.date
     const leader=items.find(s=>s.rank===1),ranked=items.filter(s=>num(s.rank))
-    const title=head('국내 스타일 성과',group(modes,w,v=>{w=v;draw()},'가중 방식'))
+    const title=head('국내 스타일 성과 · V4 단기 연구',group(modes,w,v=>{w=v;draw()},'가중 방식'))
     title.classList.add('tools')
     const banner=section(),retry=node('button',loading?'조회 중':'새로고침')
     retry.disabled=loading;retry.onclick=load
@@ -467,7 +467,7 @@ export function publicSpread(root){
   const {styles}=publicSnapshot()
   const draw=()=>{
     const pairs=publicPairs(styles,w).filter(p=>p.label!=='단기 반전')
-    const title=head('한국 주식 롱숏',group(modes,w,v=>{w=v;draw()},'공개 롱숏 포트폴리오 가중 방식'))
+    const title=head('한국 주식 롱숏 · V4 단기 연구',group(modes,w,v=>{w=v;draw()},'공개 롱숏 포트폴리오 가중 방식'))
     title.classList.add('tools')
     const board=section()
     root.replaceChildren(title,board)

@@ -45,13 +45,17 @@ function draw(){
   const m=data.market,q=m.metrics
   const line=q.vw>0&&q.breadth>.5&&q.exTop10>0?'시총 상위 10종목을 제외해도 상승':q.vw<0&&q.breadth<.5?'하락 종목이 절반을 넘은 시장':q.vw>0&&q.breadth<.5?'시장 상승에도 하락 종목 우세':'시가총액과 종목별 등락 비교'
   const tick='<div class="overviewLine"><div><b>'+line+'</b><span>코스피·코스닥 '+q.n.toLocaleString()+'종목　·　'+safe(m.asOf)+' 종가'+(m.stale||data===initial||data.warning?'　·　지연 자료':'')+'</span></div>'+buttons('w',[['vw','시가총액가중'],['ew','동일가중']],weight)+'</div>'
+  const workbench=root.querySelector('#v5Dashboard')||document.createElement('div')
+  workbench.id='v5Dashboard'
   root.innerHTML=tick+summary(m)+'<div class="overviewGrid">'+
     panel('규모별 누적 수익률','/styles.html','스타일 분석','<div id="sizePlot"></div><div class="termFoot">'+styleName(weight)+' · 전일 시총 기준 3등분 · 종가 수익률 · 배당 제외</div>')+
     panel('경기국면','/regime.html','국면 분석',regime(koreaModel(data.macro),'한국')+regime(data.macro.us,'미국')+'<a class="labJump" href="/regime.html#performance">국면별 성과 비교 <b>동월 분석 →</b></a>')+
-    panel('스타일 상대강도','/styles.html','전체 순위',performance(m))+
-    panel('팩터 롱숏','/factors.html','독립 분석',factors(m))+
+    panel('스타일 상대강도 · V4','/styles.html','전체 순위',performance(m))+
+    panel('팩터 롱숏 · V4','/factors.html','독립 분석',factors(m))+
     '</div><div class="deskRead"><a href="/#market">시장 브리핑과 종목 탐색 →</a><span>전일 대비 지표는 각 공급원의 최종 거래일을 기준으로 합니다.</span></div>'+
     '<p class="termFoot">자료　한국주식데이터 · 금융위원회 공공데이터포털 · OECD · 한국은행 ECOS · FRED®　<a href="/data.html">관측일 및 출처 확인 ↗</a></p>'
+  root.prepend(workbench)
+  document.dispatchEvent(new CustomEvent('qp-dashboard',{detail:data}))
   const group=styleRows(m.styles,weight).filter(s=>['large','mid','small'].includes(s.id))
   const timeline=(group[0]?.rows||[]).map((x,i)=>({...x,values:group.map(s=>s.rows[i].r)}))
   const series=timeline.slice(timeline.findLastIndex(x=>!x.values.every(Number.isFinite))+1)

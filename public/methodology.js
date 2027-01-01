@@ -9,7 +9,8 @@ import {loadHistory} from './price-cache.js'
 import {safe} from './terminal-chart.js'
 
 const $=s=>document.querySelector(s)
-const topics={regime:'경기국면',style:'스타일·종목',factor:'팩터',metrics:'성과 측정',backtest:'백테스트',version:'버전과 자료',schedule:'자동화'}
+import {definitions as registry,financialCredit} from './definitions-v5.js'
+const topics={dictionary:'V5 정의',regime:'경기국면',style:'스타일·종목',factor:'팩터',metrics:'성과 측정',backtest:'백테스트',version:'버전과 자료',schedule:'자동화'}
 const table=(cols,rows)=>'<div class="guideScroll"><table><thead><tr>'+cols.map(s=>'<th>'+safe(s)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+safe(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
 const section=(name,title,note,content)=>'<section class="guideCard" id="'+name+'"><h2>'+title+'</h2><p>'+note+'</p>'+content+'</section>'
 const flow=a=>'<div class="guideFlow">'+a.map((x,i)=>'<div><small>0'+(i+1)+'</small>'+x+'</div>').join('')+'</div>'
@@ -34,21 +35,21 @@ function methodRegime(kr){
     fold('필터 산식과 순차 검증 결과',
       '<p>상태는 직전 수준과 상태 오차의 합이고 원지수는 상태와 관측 오차의 합입니다. 연속 구간마다 원지수로 초기화합니다. 반감기 h = '+params.halfLife+'개월, K = 1 − 0.5^(1/h), R = 1, P₀ = K, Q/R = K² ÷ (1 − K) = '+params.Q.toFixed(5)+'입니다. P′ = P + Q, K = P′ ÷ (P′ + R), 새 수준 = 직전 수준 + K × (원지수 − 직전 수준), P = (1 − K)P′입니다.</p>'+
       '<p>평가 전에 확인한 원지수만 사용해 '+sensitivitySteps.join('·')+'개월 반감기를 비교합니다. 연속 '+TRAIN_MONTHS+'개월부터 다음 달 원지수를 예측합니다. 최초 학습, 누적, 최근 '+TRAIN_MONTHS+'개월 방식은 과거 제곱오차 합이 가장 작은 반감기를 선택합니다. 최근 창의 '+(TRAIN_MONTHS-1)+'개 오차는 파라미터 선택에만 쓰고 필터 상태는 이어갑니다.</p>'+
-      table(['개정치 예측 '+rows.length+'개월','직전 원지수','고정','최초 학습','누적','최근 창'],[['RMSE',...['raw','fixed','initial','expanding','rolling'].map(k=>fmt(rmse[k]))]])+
+      table(['개정치 예측 '+rows.length+'개월','직전 원지수','고정','최초 학습','누적','최근 창'],[['RMSE',...['raw','fixed','initial','expanding','rolling'].map(k=>fmt(rmse[k]))],['MAE',...Object.keys(rmse).map(k=>fmt(audit.study.mae[k]))]])+
       '<p>오차가 작을수록 다음 원지수에 가깝습니다. 자산 수익률은 최적화에 사용하지 않습니다. 자료 개정으로 과거 판정이 달라질 수 있습니다.</p>')+
     fold('미국 보조지표 · US_PUBLIC_KALMAN_V1','<p>FRED 월별 36개월 Z를 5개 블록에 20%씩 배분합니다. 산업생산·비농업고용 전년비의 Z 평균, 10년−2년 금리차, 5년 기대인플레이션, 10년 실질금리와 NFCI의 역방향입니다. 누적 모집단 분산으로 R = max(차분 분산, 원지수 분산 × 0.1, 10⁻⁶), Q = max(0.05R, 10⁻⁷), P₀ = R을 씁니다. 한국 종목과 전략은 한국 국면을 사용합니다.</p>')+
     '<a href="/regime.html">국면 비교와 개정 이력 보기 →</a>')
 }
 function methodStocks(data,study){
-  const definitions={small:'전일 시가총액',momentum:'20일 등락률 복리',weak:'20일 강세의 역방향',lowVol:'20일 일간 모집단 표준편차',lowBeta:'동일가중 시장 대비 20일 기울기',liquid:'일별 거래대금 ÷ 시총의 20일 평균'}
+  const definitions={small:'전일 시가총액',momentum:'20일 등락률 복리',weak:'20일 등락률 복리 하위 20% 매수 − 상위 20% 매도',lowVol:'20일 일간 모집단 표준편차',lowBeta:'동일가중 시장 대비 20일 기울기',liquid:'일별 거래대금 ÷ 시총의 20일 평균'}
   const coverage=Object.entries(studyLegs).map(([studyLeg,name])=>{
     const runs=studyWindows(data.market.indexMonths,{mode:'index',method:'study',studyLeg},study.rows)
     const best=runs[0]
     return [name,runs.flat().length+'개월',runs.length+'개',best?best[0]+' ~ '+best.at(-1)+' · '+best.length+'개월':'공통 표본 부족']
   })
-  return section('style','가격 스타일과 실제 편입군','한국주식데이터 · 금융위원회 공공데이터포털. 전일 확정군마다 동일가중 또는 전일 시총가중을 적용하고 매일 다시 산출합니다.',
+  return section('style','V4 비교용 · 가격 스타일과 편입군','한국주식데이터 · 금융위원회 공공데이터포털. 전일 확정군마다 동일가중 또는 전일 시총가중을 적용하고 매일 다시 산출합니다.',
     table(['스타일','점수 정의','기본 선정','페어 매수','페어 매도'],Object.entries(stockPairs).map(([k,x])=>[x.name,definitions[k],k==='small'?'상·중·하 3분위':'양끝 20%',x.long,x.short]))+
-    '<p>전체·코스피·코스닥별로 점수와 순위를 다시 계산합니다. 양끝 10%도 선택할 수 있습니다. 양쪽 각각 최대 10개 종목은 점수 순위 기준 발췌입니다. 전체 비중을 유지하며 누락 시 나머지 종목에 재배분하지 않습니다.</p>'+
+    '<p>전체·코스피·코스닥별로 점수와 순위를 다시 계산합니다. V5에서는 5분위와 상·하위 10종목 전략을 구분합니다. 양쪽 각각 최대 10개 종목은 점수 순위 기준 발췌입니다. 전체 비중을 유지하며 누락 시 나머지 종목에 재배분하지 않습니다.</p>'+
     fold('순위·집중도·공시와 보조 시세','<p>원점수 백분위는 동점 구간의 중간값입니다. 전일 및 5거래일 전 순위와 비교해 상승을 양수로 표시합니다. 종목별 당일 초과수익률은 코스피를 차감합니다. 비중 상위 10개 집중도는 큰 비중의 합이며 유효 종목 수는 1 ÷ Σ비중²입니다.</p><p>5·21·63거래일 복리 등락률은 온전한 표본만 집계합니다. 상세 보조 종가는 기준 변경, 비정상 가격 또는 14일 초과 공백 후 구간에서만 63·126·252일 수익률을 구합니다. 비수정 가격입니다. DART 공시는 접수일이 신호일보다 앞선 자료 중 최근 결산기와 최근 접수를 우선합니다. 보조 시세와 재무는 편입 신호에 쓰지 않습니다.</p>')+
     '<h3>고정 표본 연구 · '+safe(study.version)+'</h3><p>'+safe(study.selectedOn)+' 시총 상위 '+safe(study.universe)+'개를 과거에 고정한 연구로 생존편향이 있습니다. 신호 시점의 종목군을 복원한 장기 운용 성과로 해석할 수 없습니다. 집계 기간은 '+safe(study.from)+' ~ '+safe(study.through)+'이며 연속 구간은 바스켓마다 다릅니다.</p>'+
     fold('월별 바스켓 산식과 실제 연속 표본','<p>t−2 월말 신호로 상·하위 20%를 선정해 t−1 월말 동일가중으로 편입하고 t 월말까지 보유합니다. 20일 강세·변동성·코스피 대비 베타와 63일 강세, 최근 21일을 제외한 252일 강세를 사용합니다. 미확인 가격 단절·누락이 있으면 해당 바스켓의 월수익률을 제외합니다. 월별 비수정 종가 기준이며 종목 교체 비용은 제외합니다.</p>'+
@@ -130,7 +131,7 @@ function paint(data,study,ledger,fallback){
   const view=$('#methodology')
   const open=[...view.querySelectorAll('details')].map(d=>d.open)
   const body='<div class="guideTabs" role="navigation" aria-label="방법론 항목">'+Object.entries(topics).map(([k,v])=>'<a href="#'+k+'">'+v+'</a>').join('')+'</div>'+
-    methodRegime(kr)+methodStocks(data,study)+methodFactors()+methodMetrics()+methodBacktest()+methodVersion(data,study,ledger)
+    dictionary(data)+methodRegime(kr)+methodStocks(data,study)+methodFactors()+methodMetrics()+methodBacktest()+methodVersion(data,study,ledger)
   view.innerHTML=body
   view.querySelectorAll('details').forEach((d,i)=>{d.open=!!open[i]})
   $('#progress').textContent=(fallback?'보관본':'공개본')+' · 한국 '+kr.series.at(-1).month+' · 시세 '+data.market.asOf
@@ -152,3 +153,15 @@ async function refresh(){
 $('#refresh').onclick=refresh
 paint(initial,snapshot,null,true)
 refresh()
+function dictionary(data){
+  return section('dictionary','스타일과 팩터 사전','QP_SCREEN_V5  ·  '+data.market.asOf+' 종가 기준. 스타일은 조건별 매수군이고 팩터는 동일 기준의 매수군과 매도군 수익률 차이입니다.',
+    flow(['전일 기준 적격성','원지표 산출','선호 Z와 백분위','그룹별 비중','다음 날 기여도'])+
+    table(['항목','경제적 의미','산식','측정기간','우수 방향','선정 기준','출처'],Object.values(registry).map(d=>[d.name+' · '+d.en,d.meaning,d.formula,d.window,d.direction,d.rule,d.source]))+
+    '<h3>종목 선정과 가중</h3><p>초기 기준은 시가총액 1,000억 원, 20일 평균 거래대금 10억 원, 거래일 비율 95% 이상입니다. 거래대금 0인 신호일, 20일 가격 불변, 기준가격 이상은 제외합니다. 거래소 관리종목 전체 이력과 실제 대차 가능성은 확인되지 않았습니다. 동일가중은 각 1/N, 시총가중은 신호일 시총 비례입니다.</p>'+
+    '<p>Q1·Q5는 양쪽 각 ⌊N/5⌋개, 나머지는 가운데 Q3에 배정합니다. 대표 10개는 원래 바스켓 비중을 유지합니다. Top 10 전략은 선택한 10개만 한쪽 합계 100%로 구성합니다. 약세 바스켓만 보유하는 경우와 강세를 동시에 매도하는 반전은 손익이 다릅니다.</p>'+
+    '<h3>공시와 가치 평가</h3><p>저PBR은 자기자본, 저PER은 후행 이익 대비 저렴함을 뜻합니다. 성장률은 전년 동기 대비 변화입니다. 연결계정은 누적액 차분으로 독립 분기를 만든 뒤 최근 4분기를 합산합니다. 분기보고서별 원자료, 지배주주 귀속 범위, 정정 접수일, 원화 단위와 재무상태표 등식을 대조합니다. 구성 지표별 하위·상위 1% 경계로 극단값을 제한하고 모집단 Z로 합성합니다. 가격·거래 필터 적용 전 비금융 분류군에서 산출한 합성 원지표를 적격군 안에서 다시 표준화합니다. 자산과 지분 평균은 전년 동기말과 당기말 평균입니다.</p>'+
+    '<p>기간별 누적 공시와 4분기 수치를 구분합니다. 모든 의존 공시가 접수된 다음 날부터 사용하고 최신판에 누락된 정정이 확인되면 보류합니다. 2026년 3분기 파생본은 분기말 5개월 뒤 만료합니다. 당시 원문 이력이 완전하지 않아 시점별로 확정된 매매 신호로 사용하지 않습니다. '+financialCredit+'</p>'+
+    '<h3>섹터와 국면 비교</h3><p>섹터는 Open DART 업종코드의 QuantPort 자체 묶음입니다. 각 신호일보다 먼저 관측한 분류를 적용하며 최근 관측 45일 이후에는 사용하지 않습니다. 섹터 익스포저는 시장 전체에서 산출한 선호 Z의 업종별 가중평균입니다. 업종 안에서 고른 상하위 종목의 순위와 구분됩니다.</p>'+
+    '<p>홈의 비교 표는 2026년 12월 29일 선정 고정 200개 중 보통주 코드 후보의 월별 탐색 분석으로 생존편향이 있습니다. 전월 마지막 거래일 하루 전 신호를 관측하고 월말 종가에 각 상위 20%를 동일가중 편입합니다. 미수정 종가로 배당·비용 차감 전 가격 성과를 계산하며 가격 단절 이후 구간은 제외합니다. 과거 유동성·시총 자료가 없어 일별 종목 스크리너의 금액 하한은 적용하지 않습니다. 동일 국면 과거 평균은 사후 분석용입니다. 당월 시장과 대조할 때는 월간 확정 국면을 새로 판정하지 않습니다.</p>'+
+    '<p>조건 재현은 신호일의 전 종목 시세로 매번 다시 선별한 뒤 다음 거래일 종가에 진입합니다. V4 백테스트와 분리한 단기 연구로 대차·정지·상장폐지 및 체결 가능성을 보장하지 않습니다. 과거 시점에 공개된 국면과 월별 섹터 이력이 부족하여 자동 국면·섹터 전략은 가동하지 않습니다.</p>')
+}

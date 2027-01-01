@@ -1,0 +1,170 @@
+import {koreaModel,episodes} from './kr-model.js'
+import {initial} from './initial-edition.js'
+import {phases} from './style-math.js'
+import {kalmanSeries} from './kalman.js'
+import {buildTape} from './stock-engine.js'
+import {loadHistory,loadPrices} from './price-cache.js'
+import {riskBundle} from './risk-snapshot.js'
+import {validRisk} from './risk-v5.js'
+import {screenV5,screenFactors} from './screen-v5.js'
+import {sectorReport,sectorCredit} from './sector-engine.js'
+import {readRoute,saveRoute,routeLink} from './route-v5.js'
+import {definitions,financialCredit} from './definitions-v5.js'
+import {confirmation,terms} from './confirmation-v5.js'
+import {safe,percent,signed,tone} from './terminal-chart.js'
+const home=!!document.querySelector('#overviewDesk')
+const root=document.querySelector(home?'#v5Dashboard':'#v5Styles')
+const n=Number.isFinite
+const pn=(v,d=2)=>n(v)?'<b class="'+tone(v)+'">'+percent(v,d)+'</b>':'<span title="관측 부족">N/A</span>'
+const metric=(v,fmt=pn)=>'<td data-value="'+(n(v)?v:'')+'">'+(n(v)?fmt(v):'N/A')+'</td>'
+const scalar=v=>n(v)?v.toFixed(2):'N/A'
+const table=(id,h,body)=>`<div class="d5Scroll"><table id="${id}" data-sortable><thead><tr>${h.map(v=>'<th scope="col">'+v+'</th>').join('')}</tr></thead><tbody>${body}</tbody></table></div>`
+const name=k=>definitions[k].name
+const href=(path,p={})=>safe(routeLink(path,p))
+let source=initial,sample=riskBundle.confirmation,tape,financials=null,route=readRoute(),minN=12,threshold=0,fail='',selected=route.factor,series
+let tableOrder=false,sorted=null
+const heading=(label,title,more='')=>`<div class="d5head"><div><small>${label}</small><h2>${title}</h2></div>${more}</div>`
+const hint=()=>'<p class="d5fine">당시 국면과 같은 달에 실현된 성과입니다. 2026.12.29 고정 200종목 중 보통주 코드 후보 · 월말 동일가중 · 생존편향 포함 · 미수정주가 · 배당 및 비용 제외</p>'
+function styleButton(k){return `<button class="d5name" data-feature="${k}" aria-pressed="${selected===k}">${name(k)}</button>`}
+function factorFormula(k,count,date){
+ const d=definitions[k]
+ return `<details class="d5formula"><summary>${name(k)} 산식 확인</summary><p>${d.en} · ${d.meaning}<br>${d.formula} · ${d.window} · ${d.direction}<br>${d.rule} · ${date} 신호 · 적격 ${count}종목<br>${d.source}　<a href="/methodology.html#dictionary">전체 방법론 ↗</a></p></details>`
+}
+function hero(kr,now,rows){
+ const k=kalmanSeries(kr).at(-1),us=source.macro.us?.series.at(-1)
+ const last=kr.at(-2),ok=rows.filter(r=>r.grade==='과거 우수 · 현재 우수')
+ const bars=kr.slice(-18).map(x=>`<i class="${x.regime}" style="height:${Math.max(3,Math.abs(x.level)*30)}%;${x.level<0?'top':'bottom'}:50%" title="${x.month} · ${phases[x.regime]||'경계'} · ${signed(x.level)}"></i>`).join('')
+ const good=rows.filter(s=>s.past.nExcess>=minN&&s.past.excess>threshold)
+ const msg=ok.length?ok.map(s=>name(s.factor)).join(' · ')+'에서 과거와 현재 초과성과가 모두 양수입니다.':(good.length?'과거 기준을 통과한 '+good.map(s=>name(s.factor)).join(' · ')+'의 최근 1개월 성과를 확인하세요.':'과거와 현재 기준을 함께 통과한 스타일이 없습니다.')
+ return `<section class="d5hero"><div><small>KOREA　/　${now.month} 관측</small><div class="d5level"><strong class="${now.regime}">${phases[now.regime]||'경계'}</strong><span>${episodes(kr).duration}개월째　·　${last?.regime===now.regime?'유지':(phases[last?.regime]||'경계')+'에서 전환'}</span></div>
+ <div class="d5sub">수준 <b>${signed(now.level,3)}</b>　전월차 <b>${signed(now.delta,3)}</b></div></div>
+ <div><small>최근 18개월　/　한국 원지수</small><div class="d5bars">${bars}</div><div class="d5sub">칼만 연구　${phases[k.regime]||'경계'}　·　미국 참고　${phases[us?.regime]||'판정 보류'} ${us?.month||''}</div></div>
+ <div><small>STYLE CONFIRMATION　/　${sample.date}</small><h2>${ok.length}개 일치 <span> / ${rows.length}개 스타일</span></h2><p>${msg}</p><a href="/regime.html#performance">국면별 상세 분석 →</a></div></section>`
+}
+function scatter(rows,xKey,yKey){
+ const X=r=>xKey==='past'?r.past.excess:r.active[xKey],Y=r=>r.active[yKey]
+ const data=rows.filter(r=>n(X(r))&&n(Y(r))),lim=f=>Math.max(.005,...data.map(r=>Math.abs(f(r))))
+ const a=lim(X),b=lim(Y)
+ return `<svg class="d5scatter" role="img" aria-label="가로축 ${xKey==='past'?'과거 월평균':xKey} 초과수익률, 세로축 ${yKey} 초과수익률" viewBox="0 0 450 210">
+ <rect x="225" y="10" width="214" height="90" fill="var(--accent)" opacity=".06"/><path d="M225 9V191M10 100H440" stroke="var(--edge)"/>
+ <text x="234" y="16">${yKey} 초과 +</text><text x="436" y="114" text-anchor="end">${xKey==='past'?'과거 평균':xKey} +</text>
+ ${data.map(r=>{
+ const x=225+X(r)/a*175,y=100-Y(r)/b*69
+ return `<g><title>${name(r.factor)}　${percent(X(r))} / ${percent(Y(r))}</title><circle cx="${x}" cy="${y}" r="${selected===r.factor?6:4}" fill="${r.past.nExcess>=minN?'var(--accent)':'var(--muted)'}"/><text text-anchor="middle" x="${x}" y="${y+(Y(r)>0?-9:17)}">${name(r.factor)}</text></g>`
+ }).join('')}<text x="12" y="203">−${(100*a).toFixed(1)}%</text><text text-anchor="end" x="436" y="203">+${(100*a).toFixed(1)}%</text></svg>`
+}
+function rankBars(rows){
+ const peak=Math.max(.001,...rows.map(r=>Math.abs(r.past.excess||0)))
+ return rows.map(r=>`<div class="d5rank"><span>${name(r.factor)}</span><i><b style="width:${Math.abs(r.past.excess||0)*50/peak}%;${r.past.excess>0?'left':'right'}:50%;background:var(--${r.past.excess>0?'up':'down'})"></b></i>${pn(r.past.excess)}</div>`).join('')
+}
+function matrix(rows,now){
+ const wide=!home
+ const th=['스타일','과거 순위','월평균 초과','초과 승률','관측 월','1W 초과','1M 초과','3M 초과','1M 순위','주간 변화','판정']
+ const body=rows.map(r=>`<tr data-id="${r.factor}" class="${selected===r.factor?'d5active':''}"><td>${styleButton(r.factor)}</td>${metric(r.pastRank,String)}${metric(r.past.excess)}${metric(r.past.beat,v=>percent(v,1))}<td>${r.past.nExcess}</td>${['1W','1M','3M'].map(t=>metric(r.active[t])).join('')}${metric(r.rank,String)}${metric(r.shift,v=>signed(v,0))}<td><span class="d5state ${r.grade==='판단 보류'?'pending':''}">${r.grade}</span></td></tr>`).join('')
+ const expanded=table('d5Returns',['스타일',...terms,'월평균','표준오차','IR','최악 구간 MDD'],rows.map(r=>`<tr><td>${styleButton(r.factor)}</td>${terms.map(t=>metric(r.recent[t])).join('')}${metric(r.past.mean)}${metric(r.past.se)}${metric(r.past.ir,scalar)}${metric(r.past.worst)}</tr>`).join(''))
+ return `<section class="d5panel">${heading('01　STYLE CONFIRMATION',phases[now.regime]+' 국면의 과거 성과와 현재 순위',`<div class="d5filters"><label>최소 표본 <select data-select="n">${[6,12,18,24].map(i=>'<option value="'+i+'" '+(i===minN?'selected':'')+'>'+i+'개월</option>').join('')}</select></label><label>초과 기준 <select data-select="limit">${[0,.005,.01].map(i=>'<option value="'+i+'" '+(i===threshold?'selected':'')+'>'+100*i+'%p</option>').join('')}</select></label></div>`)}
+ ${table('d5Confirmation',th,body)}
+ <div class="d5foot">${hint()}<a href="/styles.html#confirmation">절대수익률 · 위험 분석 ↗</a></div>
+ <details ${wide?'open':''}><summary>기간별 절대수익률과 국면 내 위험</summary>${expanded}
+ <p class="d5fine">코스피 대비 산술평균 차이 · IR은 월간 차이의 표준편차 기준 연율화 · 무위험금리 월별 공통 관측이 없어 Sharpe 산출 보류 · 구간별 MDD는 최악값 · N/A는 경로 단절 또는 관측 부족</p></details>
+ <details ${wide?'open':''}><summary>과거 초과수익률과 최근 상대강도</summary>
+ <label class="d5sync"><input type="checkbox" data-sync ${tableOrder?'checked':''}> 표 순서로 막대 정렬</label>
+ <div class="d5charts"><div><h3>동일 국면 월평균 초과</h3><div id="d5Ranks">${rankBars(rows)}</div></div><div><h3>과거 평균 × 1개월</h3>${scatter(rows,'past','1M')}</div><div><h3>스타일 이동　3개월 × 1개월</h3>${scatter(rows,'3M','1M')}</div></div></details>
+ <p class="d5fine">판정은 과거 월평균과 최근 1개월의 코스피 대비 초과수익률이 각각 기준을 넘는지 비교합니다. 표본 미달은 보류합니다. 주간 변화는 5거래일 전 대비 순위 상승 폭입니다.</p></section>`
+}
+let spreadCache
+function spreads(params,i,sectors){
+ if(home)return ''
+ const key=JSON.stringify([params.date,params.market,params.w,params.sector,params.size,params.type,params.weights,params.minCap,params.minValue,params.maxCap,params.maxValue,params.minRatio])
+ if(key===spreadCache?.key)return spreadCache.html
+ const listing=screenFactors.map(factor=>{
+   const d=screenV5(tape,{...params,factor,cut:'base',i,sectors,financials})
+   const info=definitions[factor]
+   const url=href('/stocks.html#v5-stock',{...params,cut:'base',factor})
+   const pair=factor==='weak'?definitions.reversal.name:info.name
+   return `<tr data-id="${factor}"><td><a href="${url}">${pair} ↗</a></td>
+     <td>${d.eligible}</td><td>${d.long.rows.length}</td>${metric(d.long.impact)}${metric(n(d.short.impact)?-d.short.impact:null)}${metric(d.spread)}
+     <td>${factorFormula(factor,d.eligible,d.signal)}</td></tr>`
+ }).join('')
+ const html=`<section class="d5panel" id="spreads">${heading('FACTOR BOOK　/　'+params.date,'전일 선별한 매수군과 매도군',params.w==='ew'?'동일가중':'시총가중')}
+ <p class="d5fine">${safe(params.market||'ALL')} · ${safe(params.sector)} · 선택한 적격 조건으로 상하위 20%를 각각 100% 구성합니다. 매도군은 보유 수익률이고 롱숏은 매수군에서 매도군을 뺀 값입니다. 약세를 매수하고 강세를 매도하면 단기 반전입니다.</p>
+ ${table('d5Spread',['자체 팩터','적격 종목','편측 수','매수군 1D','매도군 1D','롱숏 1D','정의 및 출처'],listing)}
+ <p class="d5fine">${financials?'':'정정공시 조회 지연으로 재무 기반 선별을 보류합니다. '}실제 공매도 가능 여부 미확인 · 배당·대차료·비용 제외 · 신호 표본 부족 또는 종가 누락 시 N/A · 공식 FF 팩터와 별도 산출</p></section>`
+ spreadCache={key,html}
+ return html
+}
+
+function links(now){
+ const d=definitions[selected]
+ if(!tape)return '<section class="d5panel"><p class="d5fine">'+(fail||'동일 거래일의 업종과 종목을 대조하고 있습니다.')+'</p></section>'
+ const i=tape.findIndex(t=>t.date===sample.date)
+ if(i<1||tape.at(-1).date!==sample.date||source.market.asOf!==sample.date)return '<p class="d5fine">공급원 기준일이 달라 업종·종목 연결을 보류합니다.</p>'
+ const options={...route,sector:'ALL',w:route.w||'vw',factor:selected,date:sample.date,regime:now.regime,cut:route.cut||'base'}
+ const r=sectorReport(tape,{...options,i,financials,fields:[selected]})
+ const rows=r.rows.filter(x=>n(x.exposure[selected]?.z)).sort((a,b)=>b.exposure[selected].z-a.exposure[selected].z)
+ const chosen=rows.find(x=>x.sector===route.sector)
+ const key=chosen?.sector||'ALL'
+ const params={...options,sector:key}
+ if(!financials&&['growth','quality','investment','strength','value','composite'].includes(selected))return '<p class="d5fine">정정공시 대조 지연 · 재무 지표를 사용하는 업종과 종목 연결을 보류합니다.</p>'+spreads(params,i,r.sectors)
+ const screen=screenV5(tape,{...params,i,financials,sectors:r.sectors})
+ const stocks=side=>screen[side].rows.slice(0,10).map(x=>`<li><span>${safe(x.name)}</span><b>${signed(x.score,2)}</b></li>`).join('')||'<li>바스켓 구성 표본 부족</li>'
+ const top=rows.slice(0,5).concat(chosen&&!rows.slice(0,5).includes(chosen)?[chosen]:[])
+ return `<div class="d5pair">
+ <section class="d5panel">${heading('02　SECTOR EXPOSURE',name(selected)+' 노출 상위 업종','<a href="'+href('/sectors.html',params)+'">전체 업종 ↗</a>')}
+ <div class="d5filters"><select aria-label="스타일 변경" data-select="factor">${screenFactors.map(f=>'<option value="'+f+'" '+(f===selected?'selected':'')+'>'+name(f)+'</option>').join('')}</select><select aria-label="업종 가중" data-select="weight"><option value="vw">시총가중</option><option value="ew" ${options.w==='ew'?'selected':''}>동일가중</option></select><button data-industry="ALL">업종 해제</button></div>
+ ${top.length?table('d5Sectors',['섹터','노출 Z','1M 초과','기여도','유효 종목'],top.map(x=>`<tr class="${key===x.sector?'d5active':''}"><td><button class="d5name" data-industry="${safe(x.sector)}">${safe(x.sector)}</button></td>${metric(x.exposure[selected].z,v=>signed(v,2))}${metric(x.excessMonth)}${metric(x.impact,v=>signed(1e4*v,1)+'bp')}<td>${x.exposure[selected].n}</td></tr>`).join('')):'<p class="d5fine">노출 검증에 필요한 종목 수가 부족합니다.</p>'}
+ <p class="d5fine">시장 전체 기준 Z · 전일 비중 · 기여도 1일 · 업종을 선택하면 오른쪽 후보가 바뀝니다.</p></section>
+ <section class="d5panel">${heading('03　STOCK SELECTION',(key==='ALL'?'전체 업종':safe(key))+' · '+d.name,'<a href="'+href('/stocks.html#v5-stock',params)+'">종목 상세 ↗</a>')}
+ <div class="d5sides"><div><h3>LONG　${screen.long.rows.length}개</h3><ol>${stocks('long')}</ol></div><div><h3>SHORT　${screen.short.rows.length}개</h3><ol>${options.cut.startsWith('long')?'매수 전용':stocks('short')}</ol></div></div>
+ ${factorFormula(selected,screen.eligible,r.signal)}
+ <div class="d5foot"><span>${({top10:'매수·매도 각 10개 전략',long10:'매수 10개 전략',long20:'상위 20% 중 대표 10개',quintiles:'Q1·Q5 중 대표 10개'})[options.cut]||'상하위 20% 중 대표 10개'} · 선호 Z</span><a href="${href('/backtest.html',params)}">조건으로 전략 검증 →</a></div></section></div>
+ <p class="d5fine">${r.date} 종가 · 업종과 종목은 전일 적격군으로 재선정합니다. 월별 고정군과 일별 스크리닝의 모집단이 다릅니다. 매도는 연구용입니다. ${sectorCredit} · ${financialCredit}</p>${spreads(params,i,r.sectors)}`
+}
+function paint(){
+ if(!root||!root.isConnected)return
+ if(!home)root.hidden=!!location.hash&&!['#public','#confirmation','#valuation','#spreads'].includes(location.hash)
+ const kr=koreaModel(source.macro)?.series
+ if(!kr?.length||root.hidden)return
+ const now=kr.at(-1)
+ if(!phases[now.regime]){root.textContent='한국 경기국면 미분류 · 연결 분석 보류';return}
+ series=confirmation(sample,kr,now.regime,{minN,threshold})
+ if(!selected)selected=(series.find(r=>r.past.nExcess>=minN)||series[0]).factor
+ root.innerHTML=`<div class="d5" id="confirmation">${home?hero(kr,now,series):''}${source.market.stale||source.validation?.market==='STALE'||source===initial?'<p class="d5delay">공개 시세 지연 · 마지막 확인 '+safe(source.market.asOf)+'　/　스타일 '+sample.date+'　/　국면 '+now.month+'</p>':''}${matrix(series,now)}<div id="valuation">${links(now)}</div></div>`
+}
+if(root&&!location.pathname.startsWith('/admin')){
+ root.addEventListener('click',e=>{
+  const el=e.target.closest('[data-feature],[data-industry]')
+  if(!el)return
+  if(el.dataset.feature)selected=el.dataset.feature
+  route=saveRoute({factor:selected,sector:el.dataset.industry||'ALL',date:sample.date})
+  paint()
+ })
+ root.addEventListener('change',e=>{
+  const {select,sync}=e.target.dataset
+  if(select==='n')minN=+e.target.value
+  else if(select==='limit')threshold=+e.target.value
+  else if(select==='weight')route=saveRoute({w:e.target.value})
+  else if(select==='factor'){selected=e.target.value;route=saveRoute({factor:selected,sector:'ALL'})}
+  else if(sync!==undefined){tableOrder=e.target.checked;order();return}
+  else return
+  paint()
+ })
+ function order(){
+   const block=root.querySelector('#d5Ranks')
+   if(block&&series)block.innerHTML=rankBars(tableOrder&&sorted?sorted.map(k=>series.find(r=>r.factor===k)).filter(Boolean):series)
+ }
+ root.addEventListener('qp-sorted',e=>{if(e.target.id==='d5Confirmation'){sorted=e.detail.keys;order()}})
+ document.addEventListener('qp-dashboard',e=>{source=e.detail;paint()})
+ addEventListener('hashchange',paint)
+ paint()
+ const response=path=>fetch(path,{credentials:'omit',signal:AbortSignal.timeout(30000)}).then(r=>r.ok?r.json():null).catch(()=>null)
+ Promise.all([loadHistory(),loadPrices().catch(()=>null),response('/api/history?financials=1'),response('/api/research')]).then(([h,p,f,r])=>{
+   if(koreaModel(r?.macro)&&r.market?.asOf>=source.market.asOf)source=r
+   if(validRisk(h?.risk)&&h.risk.confirmation&&h.risk.asOf>=sample.date)sample=h.risk.confirmation
+   if(p)tape=buildTape(p.days)
+   else fail='시세 수신 지연 · 업종과 종목은 다음 조회에 재시도합니다.'
+   financials=f?.rows?.length&&!f.stale?f.rows:null
+   paint()
+  if(location.hash==='#spreads')root.querySelector('#spreads')?.scrollIntoView()
+ }).catch(()=>{fail='자료 대조 실패 · 마지막 월별 검증본을 유지합니다.';tape=null;paint()})
+}

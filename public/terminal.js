@@ -52,3 +52,6 @@ if(nav){
   window.addEventListener('hashchange',selected)
   window.addEventListener('resize',selected)
 }
+
+import {observeTables} from './sort-v5.js'
+observeTables()
