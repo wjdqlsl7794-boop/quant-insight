@@ -69,11 +69,11 @@ function quote(row, source, day, market, key) {
   };
 }
 
-export async function readKrxRows(fetchImpl, key, day, endpoint, {fullTable = false} = {}) {
+export async function readKrxRows(fetchImpl, key, day, endpoint, {fullTable = false, observeStatus} = {}) {
   if (!Object.values(ENDPOINT).includes(endpoint) && endpoint !== 'stk_isu_base_info') throw failure('SETUP');
   if (!/^\d{8}$/.test(day)) throw failure('SETUP');
   const url = KRX + endpoint + '?basDd=' + day;
-  const data = await readJSON(fetchImpl, url, { AUTH_KEY: key });
+  const data = await readJSON(fetchImpl, url, { AUTH_KEY: key }, undefined, observeStatus);
   if (['401', '403'].includes(String(data?.respCode))) throw failure('AUTH');
   if (!Array.isArray(data?.OutBlock_1)) throw failure('SCHEMA');
   // KRX full-table stock statistics expose one OutBlock_1, with basDd as the selector.
@@ -108,6 +108,7 @@ export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOn
   const seen = new Set();
   let total, received = 0;
   let kospiPrices = 0;
+  const marketRows = {KOSPI:0, KOSDAQ:0, KONEX:0};
   let resultMessage = null;
   const safeMessages = new Set(['NORMAL SERVICE.', 'NORMAL SERVICE', 'NORMAL_SERVICE', 'NORMAL_CODE', '정상', '정상처리', '정상 처리', 'OK', 'SUCCESS']);
   let httpStatus;
@@ -127,7 +128,12 @@ export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOn
     total ??= number(body.totalCount);
     check(total === number(body.totalCount) && total <= 10000);
     if (codesOnly || body.pageNo != null) check(number(body.pageNo) === page);
-    if (!total) return [];
+    if (!total) {
+      const items = body.items?.item;
+      check(page === 1 && (items == null || (Array.isArray(items) && items.length === 0)));
+      if (codesOnly) onComplete?.({source:'FSC_TOTAL_COUNT',day,total:0,pages:1,kospi:0,marketRows,unique:0,received_rows:0});
+      return [];
+    }
     const items = body.items.item;
     const rows = Array.isArray(items) ? items : [items];
     check(rows.length > 0);
@@ -137,6 +143,7 @@ export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOn
       check(typeof row.srtnCd === 'string' && /^[0-9A-Z]{6}$/.test(row.srtnCd) && !seen.has(row.srtnCd));
       seen.add(row.srtnCd);
       if (codesOnly) check(['KOSPI','KOSDAQ','KONEX'].includes(market) && row.srtnCd !== '000000');
+      if (codesOnly) marketRows[market]++;
       if (codesOnly && market === 'KOSPI' && [row.clpr,row.lstgStCnt,row.mrktTotAmt].every(
         value => value != null && /^\d+$/.test(String(value)) && BigInt(value) > 0n)) kospiPrices++;
       if (markets.includes(market)) stocks.push(codesOnly ? {code:row.srtnCd,market} : quote(row, 'FSC', day, market, decoded));
@@ -145,7 +152,7 @@ export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOn
     check(received <= total);
     if (received === total) {
       if (onComplete) onComplete({source:'FSC_TOTAL_COUNT', day, total, pages:page, kospi:stocks.filter(r=>r.market === 'KOSPI').length,
-        ...(codesOnly ? {http_status:httpStatus,result_code:status,result_message:resultMessage,received_rows:received,
+        ...(codesOnly ? {marketRows,unique:seen.size,http_status:httpStatus,result_code:status,result_message:resultMessage,received_rows:received,
           kospi_rows_with_close_shares_cap:kospiPrices} : {})});
       return stocks;
     }
