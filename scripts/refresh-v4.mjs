@@ -1,18 +1,22 @@
 // First internal sightings are immutable and never reconstructed from revised series.
 import {validateArchive,forLedger,windowOf} from '../archive.mjs'
 import {validBook,validStudy} from '../api/history.js'
+import {collectSectorReleases,updateSectors} from './sector-refresh.mjs'
+import {acceptSectors} from '../public/sector-map.js'
+import {releases as sectorBaseline} from '../public/sector-data.js'
 import {stockBaskets,buildTape} from '../public/stock-engine.js'
 import {koreaModel} from '../public/kr-model.js'
 import {kalmanSeries} from '../public/kalman.js'
 import {study} from '../public/study-snapshot.js'
 import {todayKst,filings} from '../history-source.mjs'
-import {collect,store} from './publish.mjs'
+import {collect,store,assertCoverage} from './publish.mjs'
+import {branchStore} from './universe-publish.mjs'
+import {riskSnapshot} from './risk-v5.mjs'
+import {validRisk} from '../public/risk-v5.js'
 import {equityWindow} from '../market-intel-feed.mjs'
 import {fileURLToPath} from 'node:url'
-import {setTimeout as delay} from 'node:timers/promises'
 
-const repo='wjdqlsl7794-boop/quant-insight',branch='port-observations'
-const route='https://api.github.com/repos/'+repo+'/contents/research-v4.json'
+const repo='wjdqlsl7794-boop/quant-insight'
 const slots={'0 21':'06:00','30 21':'06:30','50 21':'06:50','0 22':'07:00','45 6':'15:45','0 7':'16:00',
   '15 7':'16:15','0 9':'18:00','20 23':'08:20','35 4':'13:35'}
 export function newBook(){return {schema:4,runs:[],releases:[],revisions:[],study}}
@@ -56,33 +60,55 @@ export function keepHistory(before,after){
   }
   return after
 }
-async function journal(method='GET',data){
-  const headers={Authorization:'Bearer '+process.env.GITHUB_TOKEN,Accept:'application/vnd.github+json','Content-Type':'application/json'}
-  for(let n=0;n<3;n++){
-    try{
-      const response=await fetch(route+(data?'':'?ref='+branch),{method,headers,body:data&&JSON.stringify(data),redirect:'error',signal:AbortSignal.timeout(15000)})
-      if(!data&&response.status===404)return {}
-      if(response.ok)return await response.json()
-      if(response.status===409)break
-    }catch{}
-    await delay(1500*2**n)
-  }
-  throw Error('JOURNAL_CONFLICT_OR_UNAVAILABLE')
-}
-export async function monthly(before){
-  // Source offers per-code full histories only. Run only on a new closed
-  // month once a subsequent session exists, never at every daily job.
+// The ephemeral runner has no historic SQL disk. Share one backfill between
+// the risk snapshot and a new closed month's exploratory study.
+export async function rebuildHistory(before,{needStudy,asOf,deadline}){
   const {openResearch,collect:backfill}=await import('./backfill.mjs')
   const {generateStudy}=await import('./study.mjs')
   const {codes,selectedOn}=await import('./research-universe.mjs')
   const db=openResearch(':memory:')
   try{
-    const status=await backfill(db)
-    if(status.failed||status.done!==codes.length)throw Error('STUDY_INCOMPLETE')
-    return keepHistory(before,generateStudy(db,codes,selectedOn))
+    const status=await backfill(db,{deadline})
+    if(status.failed||status.done!==codes.length||status.last!==asOf)throw Error('STUDY_INCOMPLETE')
+    const risk=riskSnapshot(db,codes,selectedOn,10)
+    if(!validRisk(risk)||risk.asOf!==asOf)throw Error('INVALID_RISK')
+    const result={risk}
+    if(needStudy)result.study=keepHistory(before,generateStudy(db,codes,selectedOn))
+    return result
   }finally{db.close()}
 }
-export async function refresh(book,log,{read=collect,publish=store,prices=equityWindow,reports=filings,rebuild=monthly,clock=now}={}){
+export async function updateHistory(book,log,closed,at,rebuild){
+  if(!['18:00','manual'].includes(log.slot)||!log.published)return
+  const day=todayKst(at)
+  const needRisk=!book.risk||log.asOf>book.risk.asOf
+  const needStudy=log.slot==='18:00'&&closed>book.study.through
+  if(!needStudy&&!needRisk)return
+  if(needStudy){
+    const prev=book.runs.filter(r=>r.studyAttempt===closed)
+    if(prev.length>=2||prev.some(r=>todayKst(new Date(r.start))===day)){
+      log.issues.push('study')
+      if(!needRisk)return
+    }else log.studyAttempt=closed
+  }
+  const rebuildStudy=!!log.studyAttempt
+  try{
+    // Leave time for a final request timeout and an atomic commit before Actions stops the runner.
+    const deadline=(Date.parse(log.start)||Date.now())+350_000
+    const next=await rebuild(book.study,{needStudy:rebuildStudy,asOf:log.asOf,deadline})
+    if(!validRisk(next.risk)||next.risk.asOf!==log.asOf||book.risk?.asOf>log.asOf)throw Error('INVALID_RISK')
+    if(rebuildStudy&&next.study?.through!==closed)throw Error('MISSING_MONTH')
+    if(rebuildStudy)keepHistory(book.study,next.study)
+    const candidate={...book,...next}
+    if(!validBook(candidate)||Buffer.byteLength(JSON.stringify(candidate))>865000)throw Error('INVALID_SNAPSHOT')
+    book.risk=next.risk
+    if(rebuildStudy)book.study=next.study
+    log.riskAsOf=book.risk.asOf
+  }catch{
+    if(rebuildStudy)log.issues.push('study')
+    if(needRisk)log.issues.push('risk')
+  }
+}
+export async function refresh(book,log,{read=collect,publish=store,prices=equityWindow,reports=filings,rebuild=rebuildHistory,clock=now,profiles=null}={}){
   const {slot}=log
   let step='source'
   try{
@@ -106,17 +132,35 @@ export async function refresh(book,log,{read=collect,publish=store,prices=equity
       log.asOf=x.market.asOf
       log.month=model.series.at(-1).month
       log.observed=x.checkedAt
+      log.calculated=true
+      log.version=x.run.id+'@'+x.market.asOf
       const prior=book.runs.find(r=>r.published)
       if(prior){
         if(prior.asOf>log.asOf||prior.month>log.month)throw Error()
         log.changed=prior.asOf<log.asOf||prior.month<log.month
       }
       if(x.validation?.market!=='OK')log.issues.push('delayed')
-      if(['06:30','16:00','manual'].includes(slot)){
+      const sectorLedger=await updateSectors(book,log,profiles,validBook)
+      // Use only the committed classification ledger for this job's audit.
+      if(!acceptSectors([...sectorBaseline,...(book.sectorUpdates||[])]))throw Error('SECTOR_ORDER')
+      if(['06:30','06:50','16:00','manual'].includes(slot)){
         try{
-          const {pairs,asOf}=auditBasket((await prices()).days)
+          const {days}=await prices()
+          const {pairs,asOf}=auditBasket(days)
           if(asOf!==log.asOf)throw Error()
           log.pairs=pairs
+          if(slot!=='06:30'){
+            try{
+              const {sectorReport}=await import('../public/sector-engine.js')
+              const report=sectorReport(buildTape(days),{fields:['momentum']})
+              if(report.date!==asOf||!report.release||report.release>=report.signal||report.signal>=asOf||
+                 report.mapped<=0||report.mapped>report.total||!report.rows.some(r=>Number.isFinite(r.exposure.momentum?.z)))
+                throw Error('NO_VALID_SECTOR')
+              log.sectors=report.rows.length
+              log.mapped=report.mapped
+              log.sectorAsOf=report.release
+            }catch{if(!log.issues.includes('sector'))log.issues.push('sector')}
+          }
         }catch{log.issues.push('basket')}
       }
       if(['18:00','manual'].includes(slot)){
@@ -130,18 +174,19 @@ export async function refresh(book,log,{read=collect,publish=store,prices=equity
         step='publish'
         const draft=structuredClone(book)
         capture(draft,model.series,clock())
+        if(log.profileAdded>0){
+          const sectorUpdates=sectorLedger.slice(sectorBaseline.length)
+          if(Buffer.byteLength(JSON.stringify({...draft,sectorUpdates}))>865000){
+            log.profileCheck='SECTOR_BUDGET';log.issues.push('sector')
+          }else draft.sectorUpdates=sectorUpdates
+        }
+        if(!validBook(draft))throw Error('INVALID_PUBLICATION')
         const saved=await publish(x)
         Object.assign(book,draft)
         log.published=true;log.newEdition=!!saved
+        if(log.profileAdded>0)log.profilePublished=log.profileCheck==='updated'
       }
-      if(slot==='18:00'&&x.market.indexMonths?.at(-1)?.month>book.study.through){
-        const day=todayKst(at)
-        const attempts=book.runs.filter(r=>r.studyAttempt===x.market.indexMonths.at(-1).month)
-        if(attempts.length<2&&!attempts.some(r=>todayKst(new Date(r.start))===day)){
-          log.studyAttempt=x.market.indexMonths.at(-1).month
-          try{book.study=await rebuild(book.study)}catch{log.issues.push('study')}
-        }else log.issues.push('study')
-      }
+      await updateHistory(book,log,x.market.indexMonths?.at(-1)?.month,at,rebuild)
     }
     if(log.issues.length)log.status='partial'
   }catch{log.status='failed';log.issues.push(step)}
@@ -155,12 +200,20 @@ async function run(){
   const slot=event==='workflow_dispatch'?'manual':slots[QP_SLOT.split(' ').slice(0,2).join(' ')]
   if(!slot)throw Error('UNKNOWN_SLOT')
   const log={id,event,slot,attempt,start:now(),status:'ok',issues:[],published:false,changed:null}
-  const file=await journal(),book=file.sha?JSON.parse(Buffer.from(file.content,'base64').toString()):newBook()
-  if(!validBook(book))throw Error('JOURNAL_INVALID')
+  const remote=branchStore(),state=await remote.read(),book=structuredClone(state.book)
   if(book.runs.some(r=>r.id===id&&r.attempt===attempt))return
-  await refresh(book,log)
-  await journal('PUT',{branch,sha:file.sha,content:Buffer.from(JSON.stringify(book)).toString('base64'),message:'V4 checks '+id+' [skip ci]'})
-  console.log(log)
+  let edition
+  await refresh(book,log,{profiles:collectSectorReleases,publish:async x=>{
+    assertCoverage(state.edition,x)
+    if(x.checkedAt===state.edition.checkedAt){
+      if(JSON.stringify(x)!==JSON.stringify(state.edition))throw Error('EDITION_CONFLICT')
+      return false
+    }
+    edition=x
+    return true
+  }})
+  const commit=await remote.write(state,book,edition)
+  console.log({...log,commit})
   if(log.status==='failed')process.exitCode=1
 }
 if(process.argv[1]===fileURLToPath(import.meta.url))await run()
