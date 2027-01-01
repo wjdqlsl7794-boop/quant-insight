@@ -1,4 +1,6 @@
-# QuantPort 백테스트 QP_BACKTEST_V1
+# QuantPort 백테스트 QP_BACKTEST_V1 · 이전 버전 보관
+
+> 이 문서는 V3 당시의 엔진을 기록한다. V4의 실행 규칙과 검산 결과는 [BACKTEST_VALIDATION.md](BACKTEST_VALIDATION.md)에 있다. 현재 웹 화면의 국면 입력은 자동 연결로 전환됐다.
 
 ## 목적과 범위
 
