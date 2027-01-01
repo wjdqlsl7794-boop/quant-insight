@@ -242,3 +242,18 @@ test('reuses an existing same-date completed FSC population in QuantPort with no
       stocks:f.daily.map(r=>({code:r.ISU_CD,market:'KOSPI'}))}})})
   assert.equal((await h.call()).status,200)
 })
+
+test('dated HEAD authenticates the service and use scope without touching the collector or market cache', async()=>{
+  for(const [config,bearer,expected] of [[{},'',401],[{},'Bearer wrong',401],
+    [{KRX_BENCHMARK_LICENSE_SCOPE:''},auth,403],[{BENCHMARK_SERVICE_TOKEN:''},auth,503],[{},auth,204]]){
+    const h=harness({env:config,readCachedMarket:()=>{throw Error('unexpected cache read')}})
+    const result=await h.call('snapshot','date='+date,bearer,'HEAD')
+    assert.equal(result.status,expected)
+    if (expected===204) assert.equal(result.body,null)
+    assert.equal(h.calls.length,0)
+  }
+  const h=harness()
+  assert.equal((await h.call('snapshot','date=2026-02-30',auth,'HEAD')).status,400)
+  assert.equal((await h.call('snapshot','',auth,'HEAD')).status,400)
+  assert.equal((await h.call('history','',auth,'HEAD')).status,405)
+})

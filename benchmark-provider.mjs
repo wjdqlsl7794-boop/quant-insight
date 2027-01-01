@@ -249,12 +249,14 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
   return async (method, path, query, auth) => {
     const route = path.slice('/api/benchmark/'.length)
     if (!privateRoutes.has(route)) return null
-    if (method !== 'GET') return errorReply(405,'METHOD')
+    const probe = method === 'HEAD' && route === 'snapshot'
+    if (method !== 'GET' && !probe) return errorReply(405,'METHOD')
     const denied = checkAccess(env,auth)
     if (denied) return denied
     const dated = dateRoutes.has(route)
     if (Array.from(query.keys()).some(k=>k!=='date' || !dated) || query.getAll('date').length !== Number(dated))
       return errorReply(400,'INVALID_QUERY')
+    if (probe) return isoDate(query.get('date')) ? {status:204,body:null} : errorReply(400,'INVALID_QUERY')
     if (route === 'history') return {status:200,body:{schema_version:2,scope:'PROCESS_CACHE',runs:history.slice()}}
     // The legacy market feed only supplies a confirmed discovery date for /latest.
     // A dated request always uses the two exact-date KRX endpoints, including after cold start.

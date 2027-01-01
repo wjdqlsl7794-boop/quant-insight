@@ -10,6 +10,8 @@ Each weight is the issue’s full market capitalization in KRW divided by total 
 
 GET /api/benchmark/health and /status are legacy public metadata diagnostics. Other benchmark routes require a dedicated server-to-server Authorization Bearer token in BENCHMARK_SERVICE_TOKEN. They require KRX_BENCHMARK_LICENSE_SCOPE=OWNER_SNAPSHOT_TRANSFER_STORAGE_DISPLAY only after the institution has confirmed its rights to transfer and store the dated code, name, market cap and weight in the private Sites database and to display permitted derived results to the Owner. Regular QuantPort login cookies and the KRX key cannot authorize benchmark consumption. Keep the service token in both server secret stores.
 
+HEAD /api/benchmark/snapshot?date=YYYY-MM-DD checks credentials and the transfer scope without reading source data or the market cache. A configured service returns 401 for an invalid bearer, 403 if its use scope is missing, and 204 for authorized access. An unconfigured service token returns 503. These responses have no body; success verifies access only.
+
 GET /api/benchmark/snapshot?date=YYYY-MM-DD and /constituents with the same date return the fully validated snapshot. GET /api/benchmark/validation?date=YYYY-MM-DD returns its counts, dates, totals and ID. GET /api/benchmark/latest uses the latest known source or validated date. Use an explicit date to reconcile a confirmed MP. GET /api/benchmark/history returns at most 64 process-local collection attempts. The consumer owns durable validated-history storage and conflict checks. The Render cache is bounded and expires. An unavailable upstream date never selects a different session to fill the requested date.
 
 ## Publication and population controls
