@@ -218,8 +218,16 @@ async function loadFred(fetchImpl,env,id,end,pulse=false) {
   requireValid(key,'KEY_REQUIRED')
   requireValid(/^[a-z0-9]{32}$/.test(key),'AUTH')
   const start=pulse||['DTWEXBGS','DCOILWTICO','DEXKOUS','DCPF3M','DTB3'].includes(id)?shift(monthOf(end),-18)+'-01':'2015-01-01'
-  const data=await read(fetchImpl,fredPath+'?'+new URLSearchParams({series_id:id,api_key:key,file_type:'json',
-    sort_order:'asc',observation_start:start,observation_end:end,limit:'10000'}))
+  const url=fredPath+'?'+new URLSearchParams({series_id:id,api_key:key,file_type:'json',
+    sort_order:'asc',observation_start:start,observation_end:end,limit:'10000'})
+  let data
+  try{data=await read(fetchImpl,url,'application/json',pulse?8500:13000)}
+  catch(error){
+    // Retry only the failed historical series. No fallback on a rejected key or rate limit.
+    if(pulse||!(error?.name==='TimeoutError'||error?.name==='TypeError'||error?.http>=500))throw error
+    await new Promise(resolve=>setTimeout(resolve,400))
+    data=await read(fetchImpl,url,'application/json',16000)
+  }
   requireValid(Array.isArray(data?.observations)&&data.observations.length===Number(data.count))
   return fredRows(id,data.observations,start,end)
 }
