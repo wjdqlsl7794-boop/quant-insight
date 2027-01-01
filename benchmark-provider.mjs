@@ -1,5 +1,7 @@
 import {createHash, timingSafeEqual} from 'node:crypto'
-import {readKrxRows, MIN_ROWS} from './feed.mjs'
+import {readKrxRows, fromFsc, MIN_ROWS} from './feed.mjs'
+import {fscControl} from './benchmark-control.mjs'
+import {marketDay} from './public/calendar-engine.js'
 
 const METHOD = 'KRX_COMMON_V1'
 const LICENSE = 'OWNER_SNAPSHOT_TRANSFER_STORAGE_DISPLAY'
@@ -9,8 +11,8 @@ const EXCLUDED_GROUPS = new Set([
   '수익증권', '주식예탁증권', '외국주권', '외국주식예탁증권', '외국주식', '상장지수펀드',
   'ETF', 'ETN', '신주인수권증권', '신주인수권증서',
 ])
-const privateRoutes = new Set(['snapshot','constituents','latest','validation','history'])
-const dateRoutes = new Set(['snapshot','constituents','validation'])
+const privateRoutes = new Set(['snapshot','constituents','latest','validation','history','control'])
+const dateRoutes = new Set(['snapshot','constituents','validation','control'])
 const codePattern = /^[0-9A-Z]{6}$/
 const compareCode = (a,b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0
 
@@ -42,7 +44,7 @@ function indexRows(rows, codeField) {
   const map = new Map()
   for (const r of rows) {
     const code = r?.[codeField]
-    if (typeof code !== 'string' || !codePattern.test(code)) invalid('INVALID_STOCK_CODE')
+    if (typeof code !== 'string' || (!codePattern.test(code) || code === '000000')) invalid('INVALID_STOCK_CODE')
     if (map.has(code)) invalid('DUPLICATE_STOCK_CODE')
     map.set(code,r)
   }
@@ -117,7 +119,7 @@ export function buildBenchmark({date, daily, master, masterDate, retrievedAt}) {
 
 const errorReply = (status,reason) => ({status,body:{schema_version:2,error:reason,reason}})
 
-function checkAccess(env, auth) {
+function checkAccess(env, auth, requireKrxScope) {
   const token = env.BENCHMARK_SERVICE_TOKEN
   if (typeof token !== 'string' || !/^[A-Za-z0-9._~+/-]{32,512}={0,2}$/.test(token) ||
       Object.entries(env).some(([name,value]) => /(?:KEY|PASSWORD|TOKEN|SECRET)$/.test(name) &&
@@ -126,15 +128,47 @@ function checkAccess(env, auth) {
   const expected = Buffer.from('Bearer ' + token)
   const actual = Buffer.from(typeof auth === 'string' ? auth : '')
   if (actual.length !== expected.length || !timingSafeEqual(actual,expected)) return errorReply(401,'UNAUTHORIZED')
-  if (env.KRX_BENCHMARK_LICENSE_SCOPE !== LICENSE) return errorReply(403,'LICENSE_SCOPE_UNVERIFIED')
+  if (requireKrxScope && env.KRX_BENCHMARK_LICENSE_SCOPE !== LICENSE) return errorReply(403,'LICENSE_SCOPE_UNVERIFIED')
   return null
 }
 
-export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows, fetchImpl=globalThis.fetch, clock=Date.now}) {
+// Trading and publication calendars can differ, notably at year-end. The clock
+// establishes only an earliest possible release. In the absence of a confirmed
+// later exchange session, the official FSC T+1 afternoon delivery itself must
+// corroborate the KRX tables, including its verified, complete population.
+function earliestBusinessDay(date) {
+  const day = new Date(date + 'T00:00:00Z')
+  let next, session
+  do {
+    day.setUTCDate(day.getUTCDate()+1)
+    next = day.toISOString().slice(0,10)
+    session = marketDay(next,'KR')
+  } while (session === '주말' || session === '신정 휴장')
+  return {next,session}
+}
+function publicationWindow(date, now, snapshot) {
+  const today = new Date(now + 9*3600000).toISOString().slice(0,10)
+  if (date >= today) return {error:'SESSION_NOT_CLOSED'}
+  const {next,session} = earliestBusinessDay(date)
+  const morning = Date.parse(next + 'T08:00:00+09:00')
+  if (now < morning) return {error:'KRX_PUBLICATION_PENDING'}
+  const asOf = snapshot?.asOf
+  const observed = isoDate(asOf) && asOf >= next && asOf <= today &&
+    ['KRX','FSC'].includes(snapshot.source) && Date.parse(snapshot.fetchedAt) <= now &&
+    Date.parse(snapshot.fetchedAt) >= Date.parse(asOf+'T08:00:00+09:00') &&
+    Array.isArray(snapshot.stocks) && snapshot.stocks.length >= MIN_ROWS.KOSPI &&
+    snapshot.stocks.some(r=>r.market === 'KOSPI' && r.volume > 0 && r.close > 0)
+  if (observed || session.endsWith('개장')) return {minimumReceipt:morning}
+  const fscRelease = Date.parse(next + 'T13:00:00+09:00')
+  return now >= fscRelease ? {minimumReceipt:fscRelease} : {error:'PUBLICATION_DAY_UNVERIFIED'}
+}
+
+export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows, fetchControl=fromFsc, fetchImpl=globalThis.fetch, clock=Date.now}) {
   // Bounded process cache. Durable history is read back by the Sites consumer from its DB.
   const cache = new Map(), failures = new Map(), running = new Map(), history = []
+  const independentControl = fscControl({env,fetchControl,fetchImpl,clock,minimumCount:MIN_ROWS.KOSPI})
   let minute = -1, starts = 0
-  async function collect(date, key) {
+  async function collect(date, key, minimumReceipt) {
     const day = date.replaceAll('-','')
     const results = await Promise.allSettled([
       fetchRows(fetchImpl,key,day,'stk_bydd_trd',{fullTable:true}), fetchRows(fetchImpl,key,day,'stk_isu_base_info',{fullTable:true}),
@@ -153,14 +187,37 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
       if (universe.size !== value.source_row_count || [...value.rows,...value.excluded].some(r=>!universe.has(r.code)))
         invalid('CACHED_MARKET_COVERAGE_CONFLICT')
     }
+    // The two KRX responses can both look internally consistent when the same
+    // issues are missing. FSC's separately delivered full paginated table has an
+    // explicit totalCount. Use only its KOSPI codes as a population control.
+    let population
+    const proof = independentRead?.populationControl
+    if (independentRead?.source === 'FSC' && independentRead.asOf === date &&
+        proof?.source === 'FSC_TOTAL_COUNT' && proof.day === day &&
+        Number.isSafeInteger(proof.total) && Number.isSafeInteger(proof.kospi) &&
+        proof.total >= proof.kospi && proof.kospi >= MIN_ROWS.KOSPI &&
+        Date.parse(independentRead.fetchedAt) <= clock() &&
+        Date.parse(independentRead.fetchedAt) >= minimumReceipt &&
+        Array.isArray(independentRead.stocks)) {
+      // Snapshots from QuantPort's FSC collector are emitted only after its
+      // dated page loop accounts for every upstream totalCount row.
+      const control = independentRead.stocks.filter(r=>r.market === 'KOSPI')
+      population = new Set(control.map(r=>r.code))
+      if (control.length !== proof.kospi || population.size !== control.length) invalid('UNIVERSE_CONTROL_MISMATCH')
+    } else {
+      const result = await independentControl(date,minimumReceipt)
+      if (result.status !== 200) invalid(result.reason)
+      population = result.codes
+    }
+    if (population.size !== value.source_row_count ||
+        [...value.rows,...value.excluded].some(r=>!population.has(r.code))) invalid('UNIVERSE_CONTROL_MISMATCH')
     value.license_scope = LICENSE
     return value
   }
   async function get(date) {
     const now = clock()
-    const local = new Date(now + 9*3600000)
-    const today = local.toISOString().slice(0,10)
-    if (date > today || (date === today && local.getUTCHours() < 16)) return errorReply(409,'SESSION_NOT_CLOSED')
+    const publication = publicationWindow(date,now,readCachedMarket()?.snapshot)
+    if (publication.error) return errorReply(409,publication.error)
     const key = env.KRX_API_KEY?.trim()
     if (!key) return errorReply(503,'KRX_API_KEY_MISSING')
     const cached = cache.get(date)
@@ -172,7 +229,7 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
     if (slot !== minute) { minute = slot; starts = 0 }
     if (running.size >= 3 || starts >= 12) return errorReply(429,'BENCHMARK_FETCH_LIMIT')
     starts++
-    const pending = collect(date,key).then(value=>{
+    const pending = collect(date,key,publication.minimumReceipt).then(value=>{
       if (cached && cached.value.snapshot_id !== value.snapshot_id) invalid('SOURCE_REVISION_DETECTED')
       cache.delete(date)
       cache.set(date,{value,time:now})
@@ -196,12 +253,24 @@ export function benchmarkProvider({env, readCachedMarket, fetchRows=readKrxRows,
   return async (method, path, query, auth) => {
     const route = path.slice('/api/benchmark/'.length)
     if (!privateRoutes.has(route)) return null
-    if (method !== 'GET') return errorReply(405,'METHOD')
-    const denied = checkAccess(env,auth)
+    const probe = method === 'HEAD' && route === 'snapshot'
+    if (method !== 'GET' && !probe) return errorReply(405,'METHOD')
+    const denied = checkAccess(env,auth,route !== 'control')
     if (denied) return denied
     const dated = dateRoutes.has(route)
     if (Array.from(query.keys()).some(k=>k!=='date' || !dated) || query.getAll('date').length !== Number(dated))
       return errorReply(400,'INVALID_QUERY')
+    if (probe) return isoDate(query.get('date')) ? {status:204,body:null} : errorReply(400,'INVALID_QUERY')
+    if (route === 'control') {
+      const date = query.get('date'), now = clock()
+      if (!isoDate(date)) return errorReply(400,'INVALID_QUERY')
+      const today = new Date(now + 9*3600000).toISOString().slice(0,10)
+      if (date >= today) return errorReply(409,'SESSION_NOT_CLOSED')
+      const floor = Date.parse(earliestBusinessDay(date).next+'T13:00:00+09:00')
+      if (now < floor) return errorReply(409,'FSC_PUBLICATION_PENDING')
+      const result = await independentControl(date,floor)
+      return result.status === 200 ? {status:200,body:result.summary} : errorReply(result.status,result.reason)
+    }
     if (route === 'history') return {status:200,body:{schema_version:2,scope:'PROCESS_CACHE',runs:history.slice()}}
     // The legacy market feed only supplies a confirmed discovery date for /latest.
     // A dated request always uses the two exact-date KRX endpoints, including after cold start.

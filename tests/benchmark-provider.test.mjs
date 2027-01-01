@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {readKrxRows} from '../feed.mjs'
 import {buildBenchmark,benchmarkProvider} from '../benchmark-provider.mjs'
 
-const date = '2026-12-30', epoch = Date.parse('2027-01-01T08:00:00Z')
+const date = '2026-12-30', epoch = Date.parse('2027-01-04T05:00:00Z')
 function fixture() {
   const daily = [], master = []
   for (let i=1; i<=701; i++) {
@@ -69,10 +69,15 @@ for (const [name,modify,reason] of [
 }
 
 const token = 'q'.repeat(40), auth = 'Bearer '+token
-function harness({env={},clock=()=>epoch,fetchRows,readCachedMarket=()=>({snapshot:{asOf:date}})}={}) {
+function harness({env={},clock=()=>epoch,fetchRows,fetchControl,readCachedMarket=()=>({snapshot:{asOf:date}})}={}) {
   const f = fixture(), calls=[]
-  const provider = benchmarkProvider({env:{KRX_API_KEY:'example-krx-key', BENCHMARK_SERVICE_TOKEN:token,
+  const provider = benchmarkProvider({env:{KRX_API_KEY:'example-krx-key', DATA_GO_KR_KEY:'test-control-key', BENCHMARK_SERVICE_TOKEN:token,
     KRX_BENCHMARK_LICENSE_SCOPE:'OWNER_SNAPSHOT_TRANSFER_STORAGE_DISPLAY',...env},clock,readCachedMarket,
+    fetchControl: async (fetch,key,day,markets,complete,options)=>{
+      const items = fetchControl ? await fetchControl(fetch,key,day,markets,complete,options) : f.daily.map(r=>({code:r.ISU_CD}))
+      complete({source:'FSC_TOTAL_COUNT',day,total:items.length,kospi:items.length,pages:1})
+      return items.map(r=>({...r,market:'KOSPI'}))
+    },
     fetchRows: fetchRows ?? (async(_,key,day,ep)=>{
       assert.equal(key,'example-krx-key')
       calls.push({day,ep})
@@ -172,4 +177,139 @@ test('exact-day private collector rejects changed or paginated KRX response enve
   for (const data of [{OutBlock_1:[],nextCursor:'page2'}, {OutBlock_1:[],respCode:'429'}])
     await assert.rejects(readKrxRows(feed(data),'demo','20261230','stk_isu_base_info',{fullTable:true}),e=>e.code==='SCHEMA')
   assert.deepEqual(await readKrxRows(feed({OutBlock_1:[]}),'demo','20261230','stk_isu_base_info',{fullTable:true}),[])
+})
+
+test('trading closure and publication business day can differ; verify actual FSC delivery before accepting',async()=>{
+  for (const t of ['2026-12-30T22:00:00+09:00','2026-12-31T07:59:59+09:00','2026-12-31T12:59:59+09:00']){
+    const h=harness({clock:()=>Date.parse(t)})
+    assert.equal((await h.call()).status,409)
+    assert.equal(h.calls.length,0)
+  }
+  const at=()=>Date.parse('2026-12-31T13:00:00+09:00')
+  assert.equal((await harness({clock:at}).call()).status,200)
+  assert.equal((await harness({clock:at,fetchControl:async()=>[]}).call()).body.reason,'UNIVERSE_CONTROL_EMPTY')
+})
+
+test('regular T+1 without later price date uses FSC publication at 13:00 including date and total-count control',async()=>{
+  const d='2026-12-29', f=fixture()
+  const dated=async(_,k,day,ep)=>ep==='stk_bydd_trd'?f.daily.map(r=>({...r,BAS_DD:day})):f.master.map(r=>({...r,LIST_DD:'20100101'}))
+  const opts={fetchRows:dated,readCachedMarket:()=>({snapshot:null})}
+  for(const time of ['07:59:59','12:59:59']){
+    const early=harness({...opts,clock:()=>Date.parse('2026-12-30T'+time+'+09:00')})
+    assert.equal((await early.call('snapshot','date='+d)).status,409)
+    assert.equal(early.calls.length,0)
+  }
+  const now=()=>Date.parse('2026-12-30T13:00:00+09:00')
+  assert.equal((await harness({...opts,clock:now}).call('snapshot','date='+d)).status,200)
+  const get=()=>({snapshot:{source:'FSC',asOf:d,fetchedAt:'2026-12-30T12:00:00+09:00',
+    populationControl:{source:'FSC_TOTAL_COUNT',day:'20261229',total:2000,kospi:f.daily.length},
+    stocks:f.daily.map(r=>({code:r.ISU_CD,market:'KOSPI'}))}})
+  const stale=harness({...opts,clock:now,env:{DATA_GO_KR_KEY:''},readCachedMarket:get})
+  assert.equal((await stale.call('snapshot','date='+d)).body.reason,'UNIVERSE_CONTROL_NOT_CONFIGURED')
+})
+
+test('after 08:00 an actually observed later session can establish the earlier KRX publication boundary',async()=>{
+  const f=fixture(),now=()=>Date.parse('2026-12-30T10:00:00+09:00')
+  const h=harness({clock:now,readCachedMarket:()=>({snapshot:{asOf:'2026-12-30',fetchedAt:new Date(now()).toISOString(),
+    source:'KRX',stocks:f.daily.map(r=>({market:'KOSPI',code:r.ISU_CD,volume:300,close:100}))}}),
+    fetchRows:async(_,k,day,ep)=>ep==='stk_bydd_trd'?f.daily.map(r=>({...r,BAS_DD:day})):f.master.map(r=>({...r,LIST_DD:'20100101'}))})
+  assert.equal((await h.call('snapshot','date=2026-12-29')).status,200)
+})
+
+test('weekends are outside the earliest possible following-business-day release',async()=>{
+  const friday='2026-12-18'
+  for(const time of ['2026-12-19T14:00:00','2026-12-20T20:00:00','2026-12-21T07:59:59']){
+    const h=harness({clock:()=>Date.parse(time+'+09:00')})
+    assert.equal((await h.call('snapshot','date='+friday)).status,409)
+    assert.equal(h.calls.length,0)
+  }
+})
+
+test('matching partial large KRX tables need the external dated totalCount control and exact code set',async()=>{
+  const population=fixture().daily.map(r=>({code:r.ISU_CD}))
+  for (const input of [[...population,{code:'900000'}],[...population.slice(1),{code:'900000'}],[...population.slice(1),population[1]]]) {
+    const h=harness({fetchControl:async()=>input})
+    assert.equal((await h.call()).body.reason,'UNIVERSE_CONTROL_MISMATCH')
+  }
+  assert.equal((await harness({env:{DATA_GO_KR_KEY:''}}).call()).body.reason,'UNIVERSE_CONTROL_NOT_CONFIGURED')
+  assert.equal((await harness({fetchControl:async()=>{throw Object.assign(new Error(),{code:'AUTH'})}}).call()).body.reason,'UNIVERSE_CONTROL_SOURCE_AUTH')
+  assert.equal((await harness({fetchControl:async()=>[]}).call()).body.reason,'UNIVERSE_CONTROL_EMPTY')
+  assert.equal((await harness({fetchControl:async()=>{throw Error('protected upstream failure')}}).call()).body.reason,'UNIVERSE_CONTROL_UNAVAILABLE')
+})
+
+test('reuses an existing same-date completed FSC population in QuantPort with no extra key or request',async()=>{
+  const f=fixture()
+  const h=harness({env:{DATA_GO_KR_KEY:''}, fetchControl:async()=>{throw Error('unexpected')},
+    readCachedMarket:()=>({snapshot:{source:'FSC',asOf:date,fetchedAt:new Date(epoch).toISOString(),
+      populationControl:{source:'FSC_TOTAL_COUNT',day:'20261230',total:2800,kospi:f.daily.length},
+      stocks:f.daily.map(r=>({code:r.ISU_CD,market:'KOSPI'}))}})})
+  assert.equal((await h.call()).status,200)
+})
+
+test('dated HEAD authenticates the service and use scope without touching the collector or market cache', async()=>{
+  for(const [config,bearer,expected] of [[{},'',401],[{},'Bearer wrong',401],
+    [{KRX_BENCHMARK_LICENSE_SCOPE:''},auth,403],[{BENCHMARK_SERVICE_TOKEN:''},auth,503],[{},auth,204]]){
+    const h=harness({env:config,readCachedMarket:()=>{throw Error('unexpected cache read')}})
+    const result=await h.call('snapshot','date='+date,bearer,'HEAD')
+    assert.equal(result.status,expected)
+    if (expected===204) assert.equal(result.body,null)
+    assert.equal(h.calls.length,0)
+  }
+  const h=harness()
+  assert.equal((await h.call('snapshot','date=2026-02-30',auth,'HEAD')).status,400)
+  assert.equal((await h.call('snapshot','',auth,'HEAD')).status,400)
+  assert.equal((await h.call('history','',auth,'HEAD')).status,405)
+})
+
+function diagnostic({change,env={},clock=()=>epoch}={}) {
+  let hits=0
+  const runner=benchmarkProvider({env:{BENCHMARK_SERVICE_TOKEN:token,DATA_GO_KR_KEY:'public-product-key',...env},clock,
+    readCachedMarket:()=>{throw Error('unexpected KRX cache read')}, fetchRows:()=>{throw Error('unexpected KRX request')},
+    fetchImpl:async(raw,options)=>{
+      const u=new URL(raw),page=Number(u.searchParams.get('pageNo')),day=u.searchParams.get('basDt')
+      assert.equal(u.origin,'https://apis.data.go.kr')
+      assert.equal(u.searchParams.get('serviceKey'),'public-product-key')
+      assert.equal(options.headers.AUTH_KEY,undefined)
+      assert.ok(options.signal)
+      hits++
+      const start=page===1?1:1001,end=page===1?1000:1002
+      const items=Array.from({length:end-start+1},(_,i)=>({basDt:day,srtnCd:String(start+i).padStart(6,'0'),
+        mrktCtg:start+i<=701?'KOSPI':'KOSDAQ'}))
+      const payload={response:{header:{resultCode:'00'},body:{pageNo:page,totalCount:'1002',items:{item:items}}}}
+      change?.(payload,page)
+      return Response.json(payload)
+    }})
+  return {hits:()=>hits, call:(credential=auth,day=date)=>runner('GET','/api/benchmark/control',new URLSearchParams({date:day}),credential)}
+}
+test('FSC-only bearer diagnostic verifies all pages and returns dated aggregate counts without KRX scope or cache',async()=>{
+  const h=diagnostic()
+  assert.equal((await h.call('')).status,401)
+  assert.equal(h.hits(),0)
+  const [a,b]=await Promise.all([h.call(),h.call()])
+  assert.equal(a.status,200)
+  assert.deepEqual(a,b)
+  assert.deepEqual(a.body,{schema_version:2,diagnostic_type:'FSC_KOSPI_POPULATION',validation_status:'COMPLETE_DATED_POPULATION',
+    source:'FSC',source_product:'getStockPriceInfo_V3',market:'KOSPI',requested_date:date,trading_date:date,
+    observed_at:new Date(epoch).toISOString(),kospi_code_count:701,source_total_count:1002,pages_read:2})
+  assert.equal((await h.call()).status,200)
+  assert.equal(h.hits(),2)
+  assert.equal((await h.call(auth,'2026-02-29')).status,400)
+  const early=diagnostic({clock:()=>Date.parse('2026-12-31T11:00:00+09:00')})
+  assert.equal((await early.call()).body.reason,'FSC_PUBLICATION_PENDING')
+  assert.equal(early.hits(),0)
+})
+test('FSC-only control rejects duplicate codes across markets/pages, unknown market, wrong date and inconsistent totals',async()=>{
+  for (const change of [(p,n)=>{if (n===2)p.response.body.items.item[0].srtnCd='000001'},
+    (p,n)=>{if(n===1)p.response.body.items.item[0].basDt='20261229'},
+    (p,n)=>{if(n===2)p.response.body.items.item[0].mrktCtg='UNKNOWN'},
+    (p,n)=>{if(n===2)p.response.body.totalCount='1001'},
+    (p,n)=>{if(n===2)p.response.body.pageNo=1}]){
+    const h=diagnostic({change})
+    const result=await h.call()
+    assert.equal(result.status,503)
+    assert.equal(result.body.reason,'UNIVERSE_CONTROL_INVALID')
+    const previous=h.hits()
+    await h.call()
+    assert.equal(h.hits(),previous)
+  }
 })

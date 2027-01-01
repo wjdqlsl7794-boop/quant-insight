@@ -190,7 +190,8 @@ export async function app({env=process.env, load = now => loadMarket({env,now}),
       if (!authorized) return json(401,{error:'LOGIN'})
       const {error, snapshot, checkedAt} = await store.get(manual)
       if (!snapshot) return json(503,{error:error || 'UPSTREAM'})
-      return json(200,{...snapshot, warning:error || null, checkedAt})
+      const {populationControl, ...view} = snapshot
+      return json(200,{...view, warning:error || null, checkedAt})
     } catch {
       if (!res.headersSent) json(500,{error:'SERVER'})
       else res.end()
