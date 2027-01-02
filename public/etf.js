@@ -141,12 +141,13 @@ function clearOwner(){
 }
 $('etfOwner').onclick=async()=>{
   clearOwner()
-  request=new AbortController()
+  const current=request=new AbortController()
   $('etfOwner').disabled=true
   $('etfPrivateState').textContent='관리자 권한 및 거래소 시세 조회 중'
   try{
     const r=await fetch('/api/styles',{cache:'no-store',signal:AbortSignal.any([request.signal,AbortSignal.timeout(90000)])})
     const d=await r.json()
+    if(current!==request||current.signal.aborted)return
     if(r.status===401){$('etfPrivateState').innerHTML='<a href="/admin">관리자 로그인</a> 후 다시 조회하세요.';return}
     if(d.error==='ACCESS_SETUP'){
       $('etfPrivateState').textContent='관리자 로그인 설정이 필요합니다. 공개 시세와 별도로 관리됩니다.'
@@ -204,3 +205,12 @@ async function load(){
 listing()
 compare()
 load()
+
+if(typeof BroadcastChannel==='function'){
+  const channel=new BroadcastChannel('port.signout')
+  channel.onmessage=e=>{if(e.data==='logout')clearOwner()}
+}
+if(location.hash==='#etfOwner'){
+  document.querySelector('#etf details').open=true
+  $('etfOwner').focus()
+}

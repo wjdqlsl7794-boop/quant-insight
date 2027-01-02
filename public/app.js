@@ -1,4 +1,4 @@
-import {summarize, setWeight, sample, bands, limits, bucket, treemap} from './model.js'
+import {researchMarkets,researchRooms,summarize, setWeight, sample, bands, limits, bucket, treemap} from './model.js'
 const $ = s => document.querySelector(s)
 const all = s => [...document.querySelectorAll(s)]
 const esc = v => String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -328,15 +328,23 @@ const catalog={public:'공개 연구',master:'MasterDB',fnindex:'FnIndex',wisein
 const licenses={PUBLIC_ALLOWED:'공개 허용',PRIVATE_WEB_ALLOWED:'관리자 웹 허용',LOCAL_ONLY:'로컬 전용',LICENSE_PENDING:'계약 확인 중',RESTRICTED:'접근 제한'}
 const quality={PASS:'검증 통과',WARNING:'갱신 지연',PARTIAL:'일부 검증',UNAVAILABLE:'온라인 미제공',QUARANTINED:'검증 격리'}
 const metric={price_return:'가격수익률',excess_return:'초과수익률',long_short:'롱숏 수익률',revision:'추정치 변화율',surprise:'서프라이즈',forward_ep:'선행 E/P',score:'점수'}
+function researchCenter(access,feed){
+  const cards=researchMarkets(data,feed).map(x=>'<div><b>'+x.market+' · '+n(x.count)+'종목</b><strong>상승 '+(100*x.share).toFixed(1)+'%</strong><progress max="1" value="'+x.share+'" aria-label="'+x.market+' 상승 비율"></progress><small>상승 '+n(x.up)+'　하락 '+n(x.down)+'　중앙값 '+signed(x.median)+'</small></div>')
+  const rooms=researchRooms(access).map(x=>x.link?'<a href="'+x.link+'" '+(x.local?'target="_blank" rel="noopener noreferrer"':'')+'>'+esc(x.label)+'<small>'+(x.local?'로컬 ↗':'웹 ↓')+'</small></a>':'<span>'+esc(x.label)+' · 조회 보류</span>')
+  return '<div class="researchMarkets">'+cards.join('')+'</div><div class="webResearch"><a href="/styles.html#kr">KRX 지수 · 월말 이력 →</a><a href="/etf.html#etfOwner">ETF 가격 · NAV 비교 →</a></div>'+
+    '<h3>연구 작업실</h3><p>맥북에서 QuantPort-Private.command를 실행하고 브라우저 요청을 승인하세요. 로컬 창은 별도로 잠가 주세요. 웹에 원장이나 로그인 정보를 전송하지 않습니다.</p>'+
+    '<div class="researchRooms">'+rooms.join('')+'</div>'
+}
 function ownerResearch(result) {
   const {feed,access}=result
   const table=(title,keys,rows)=>'<div class="ownerScroll"><table aria-label="'+esc(title)+'"><thead><tr>'+keys.map(x=>'<th scope="col">'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'
   const details=access.filter(x=>x.license==='PRIVATE_WEB_ALLOWED'&&x.quality==='PASS')
   const quote=feed.receivedAt?esc(feed.id)+' · '+esc(feed.end)+' 종가 · '+n(feed.rows)+'종목 · '+day(feed.receivedAt)+' 수신':'시세 수신 대기'
-  let body='<div class="ownerHead"><h2>관리자 연구 · 데이터 상태</h2><button type="button" data-signout>로그아웃</button></div>'
+  let body='<div class="ownerHead"><h2>관리자 연구 · Private Quant Research</h2><button type="button" data-signout>로그아웃</button></div>'
   body+='<p><strong>'+quote+'</strong> · '+esc(quality[feed.quality])+' · 승인된 연구 집계 '+details.length+'건</p>'
+  body+=researchCenter(access,feed)
   for(const row of details){
-    body+='<h3>'+esc(catalog[row.id])+' · '+esc(row.start)+' ~ '+esc(row.end)+'</h3>'
+    body+='<h3 id="approved-'+esc(row.id)+'">'+esc(catalog[row.id])+' · '+esc(row.start)+' ~ '+esc(row.end)+'</h3>'
     if(row.id==='master'){
       body+='<p>'+esc(row.filename)+' · '+esc(row.version)+' · 수신 '+day(row.receivedAt)+' · SQL 적재 '+day(row.loadedAt)+'</p>'
       body+=table('시트별 적재',['시트','시작일','종료일','행 수','결측률','중복','신규','수정'],row.sheets.map(s=>[s.name,s.start,s.end,n(s.rows),(100*s.missing).toFixed(2)+'%',n(s.duplicates),n(s.added),n(s.revised)]))
