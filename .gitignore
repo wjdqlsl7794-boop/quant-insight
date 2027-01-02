@@ -8,3 +8,20 @@ node_modules/
 data/
 coverage/
 Port-Preview.html
+
+# Owner research remains on the authorized local workstation.
+/private7/
+/QuantPort-Private.command
+/work/
+/docs/v11/
+**/MasterDB*
+*.sqlite
+*.sqlite-*
+*.duckdb
+*.duckdb.*
+*.parquet
+*.npz
+*.xlsx
+*.xlsm
+*.bundle
+*.zip
