@@ -247,3 +247,18 @@ test('a failed initial load reports only a safe status', async t => {
   assert.equal(login.status, 503);
   assert.deepEqual(login.body, { error: 'UPDATE' });
 });
+
+test('Render serves the shared session validation dependency used by screens and indices', async t => {
+  const server = await app({ env, load: async now => snapshot(now) });
+  t.after(() => server.emit('close'));
+  const req = { method: 'GET', url: '/session-basis.js', headers: {}, socket: {remoteAddress:'127.0.0.1'} };
+  const res = {
+    setHeader() {},
+    writeHead(status, headers) { this.status = status; this.type = headers['Content-Type']; },
+    end(bytes) { this.bytes = bytes; }
+  };
+  await server.listeners('request')[0](req, res);
+  assert.equal(res.status, 200);
+  assert.match(res.type, /javascript/);
+  assert.deepEqual(res.bytes, await readFile(new URL('../public/session-basis.js', import.meta.url)));
+});

@@ -23,7 +23,7 @@ const publicFiles = new Map([
   ...['replay-v5', 'definitions-v5', 'replay-engine-v5', 'sector-map', 'risk-snapshot', 'sectors', 'confirmation-v5', 'sector-data', 'screen-v5', 'risk-v5', 'fundamental-v5', 'sector-engine', 'financial-snapshot', 'sort-v5', 'desk-v5', 'route-v5'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ['/sectors.html',['sectors.html','text/html']],['/sectors.css',['sectors.css','text/css']],['/desk-v5.css',['desk-v5.css','text/css']],
   ...['stocks','backtest','methodology','calendar'].map(id=>['/'+id+'.html',[id+'.html','text/html']]),
-  ...['stocks','stock-engine','backtest','backtest-engine','factor-lab10','factor-lab10-view','methodology','calendar','calendar-engine','price-cache','study-snapshot','study-view','long-history','kalman','kalman-view','episodes','episode-math'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
+  ...['stocks','stock-engine','backtest','backtest-engine','session-basis','factor-lab10','factor-lab10-view','methodology','calendar','calendar-engine','price-cache','study-snapshot','study-view','long-history','kalman','kalman-view','episodes','episode-math'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
   ...['stocks','backtest','guide','kalman','episodes','board-v8'].map(id=>['/'+id+'.css',[id+'.css','text/css']]),
   ['/lab.html',['lab.html','text/html']],['/terminal.css',['terminal.css','text/css']],
   ...['terminal','overview','lab','lab-math','kr-model','index-strategies','terminal-chart','intelligence','macro-desk','initial-edition','style-math','style-lab'].map(id=>['/'+id+'.js',[id+'.js','text/javascript']]),
