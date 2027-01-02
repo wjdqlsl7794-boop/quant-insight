@@ -29,27 +29,43 @@ export async function relay(req,res,op) {
   const body = method === 'POST' ? JSON.stringify(req.body || {}) : undefined
   if (body?.length > 1024) return error(413,'SIZE')
   try {
-    const deadline=Date.now()+140000
-    const attempts=readOnly?7:1
-    let r
+    // Only idempotent reads may be replayed. Keep auth, quota and provider
+    // responses intact. A platform wake page can be HTML even with status 200.
+    const recovery=method==='GET'&&(protectedOp||op==='refresh')
+    const deadline=Date.now()+(privateView?18000:140000)
+    const attempts=recovery?4:readOnly?7:1
+    const path='/api/'+op+(isData?'?source='+id:privateView?'?view=research':'')
+    let r,payload
     for(let i=0;i<attempts;i++){
-      if(i)await new Promise(resolve=>setTimeout(resolve,Math.min(15000,3000*2**(i-1))))
-      if(Date.now()>=deadline)break
+      if(i){
+        const wait=Math.min(15000,(recovery?1000:3000)*2**(i-1))
+        if(Date.now()+wait>=deadline)break
+        await new Promise(resolve=>setTimeout(resolve,wait))
+      }
+      const left=deadline-Date.now()
+      if(left<=0)break
+      r=null
       try{
-        r = await fetch(new URL('/api/'+op+(isData?'?source='+id:privateView?'?view=research':''),origin), {
-      method, redirect:'error', signal:AbortSignal.timeout(Math.max(1,deadline-Date.now())),
-      headers:{'Content-Type':'application/json', 'Accept':'application/json', cookie:cookie || ''}, body
-    })
-        if(r.headers.get('content-type')?.includes('application/json'))break
-        if(!readOnly||![200,502,503,504].includes(r.status))return error(503,'COLD')
-        await r.body?.cancel()
-        r=null
-      }catch{r=null}
+        const budget=recovery&&i<attempts-1?Math.min(left,privateView?4000:35000):left
+        const upstream=await fetch(new URL(path,origin),{
+          method,redirect:'error',signal:AbortSignal.timeout(budget),
+          headers:{'Content-Type':'application/json','Accept':'application/json',cookie:cookie||''},body
+        })
+        const transient=[502,503,504].includes(upstream.status)
+        if(!upstream.headers.get('content-type')?.includes('application/json')){
+          await upstream.body?.cancel()
+          if(!transient&&upstream.status!==200)return error(503,'COLD')
+          continue
+        }
+        payload=await upstream.json()
+        if(recovery&&transient&&(!payload?.error||payload.error==='COLD'))continue
+        r=upstream
+        break
+      }catch{ /* bounded by the shared wall-clock deadline */ }
     }
     if(!r)return error(503,'COLD')
     const session = r.headers.get('set-cookie')
     if (op==='market' && method!=='GET' && session?.startsWith('port_sid=')) res.setHeader('Set-Cookie',session)
-    const payload=await r.json()
     if(privateView){
       if(!r.ok)return error(r.status,r.status===401?'LOGIN':'UNAVAILABLE')
       if(payload?.schema!=='qp.admin.1')return error(503,'UNAVAILABLE')

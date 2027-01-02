@@ -32,7 +32,7 @@ const messages={
   UPSTREAM:'거래소 응답이 지연됐거나 데이터 검증을 통과하지 못했습니다.',
   LOADING:'서버에서 최신 거래일을 확인하고 있습니다.',
   OFFLINE:'오프라인 미리보기입니다. 모든 종목과 가격은 가상 데이터입니다.',
-  COLD:'서버에 연결할 수 없습니다. 잠시 뒤 다시 시도해 주세요.',
+  COLD:'서버 응답이 늦어지고 있습니다. 잠시 뒤 다시 확인해 주세요.',
   UPDATE:'데이터 갱신에 실패했습니다. 서버 설정을 확인해 주세요.'
 }
 function toast(msg) {
@@ -252,7 +252,9 @@ function render() {
   if(locked){
     const login=['LOGIN','PASSWORD','LIMIT'].includes(status)
     document.title='QuantPort · '+(login?'로그인':'연결 확인')
-    $('#entryTitle').textContent=login?'관리자 로그인':status==='LOADING'?'관리자 연결 중':'관리자 설정 대기'
+    $('#entryTitle').textContent=login?'관리자 로그인':status==='LOADING'?'관리자 연결 중':
+      ['SETUP','ACCESS_SETUP'].includes(status)?'관리자 설정 대기':
+      status==='COLD'?'서버 연결 지연':status==='SIGNOUT_ERROR'?'로그아웃 확인 필요':'시세 확인 대기'
     $('#entryNote').textContent=messages[status]||messages.UPDATE
     $('#login').hidden=!login
     $('#recheck').textContent=status==='SIGNOUT_ERROR'?'로그아웃 재시도':'다시 확인'
