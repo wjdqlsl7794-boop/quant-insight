@@ -150,6 +150,44 @@ test('collection runs with a valid feed but cannot disclose quotes before access
   }
 });
 
+test('admin access rejects eight characters, padding and a reused nine-character API key', async t => {
+  for (const password of ['01234567', ' 01234567 ', '1234567🔒', 'key123456']) {
+    const request = await client(t, { env: { ...env, PORT_PASSWORD: password, KRX_API_KEY: 'key123456' } });
+    const result = await request('/api/market', { method: 'POST', body: { password } });
+    assert.equal(result.status, 503);
+    assert.deepEqual(result.body, { error: 'ACCESS_SETUP' });
+    assert.equal(result.headers['set-cookie'], undefined);
+  }
+});
+
+test('nine characters enable the login form but only the exact password creates a session', async t => {
+  for (const password of ['012345678', 'test!가123', 'a-longer-test']) {
+    const request = await client(t, { env: { ...env, PORT_PASSWORD: password } });
+    const anonymous = await request();
+    assert.equal(anonymous.status, 401);
+    assert.deepEqual(anonymous.body, { error: 'LOGIN' });
+    const post = value => request('/api/market', { method: 'POST', body: { password: value } });
+    const wrong = await post(password.slice(1));
+    assert.equal(wrong.status, 401);
+    assert.equal(wrong.headers['set-cookie'], undefined);
+    const login = await post(password);
+    assert.equal(login.status, 200);
+    const cookie = login.headers['set-cookie'].split(';')[0];
+    assert.equal((await request('/api/market', { headers: { cookie } })).status, 200);
+    assert.equal((await request('/api/market', { method: 'DELETE', headers: { cookie } })).status, 200);
+    assert.equal((await request('/api/market', { headers: { cookie } })).status, 401);
+  }
+});
+
+test('nine-character admin configuration keeps the login attempt limit', async t => {
+  const request = await client(t, { env: { ...env, PORT_PASSWORD: 'test!가123' } });
+  const attempt = () => request('/api/market', { method: 'POST', body: { password: 'wrong' } });
+  for (let i = 0; i < 8; i++) assert.equal((await attempt()).status, 401);
+  const blocked = await attempt();
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers['set-cookie'], undefined);
+});
+
 test('public health and refresh expose no market data; no private files served', async t => {
   const request = await client(t);
   assert.deepEqual((await request('/healthz')).body,{ok:true});

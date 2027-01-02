@@ -44,6 +44,7 @@ const safeEqual = (a, b) => {
   const x = Buffer.from(a), y = Buffer.from(b)
   return x.length === y.length && timingSafeEqual(x, y)
 }
+const minAdminPasswordLength = 9
 const sessionAge = 12 * 3600
 // One Render process. A revoked cookie is unusable immediately, even if copied.
 // A restart signs out all browsers. Neither passwords nor IDs are logged or persisted.
@@ -74,8 +75,10 @@ export async function app(options={}) {
   const sessions=adminSessions(clock)
   const etfs=etfFeed({env})
   const feedReady = !!(env.KRX_API_KEY?.trim() || env.DATA_GO_KR_KEY?.trim())
-  const loginReady = pass.trim().length >= 16 && pass.trim() !== benchmarkEnv.BENCHMARK_FSC_CONTROL_KEY?.trim() && !['BENCHMARK_SERVICE_TOKEN','FINANCE_API_KEY','KRX_API_KEY','DATA_GO_KR_KEY','CUSTOMS_API_KEY','FRED_API_KEY',
-    'ECOS_API_KEY','BOK_API_KEY','DART_API_KEY','OPEN_DART_API_KEY','OPENDART_API_KEY'].some(name=>pass.trim()===env[name]?.trim())
+  const trimmedPass = pass.trim()
+  const tooShort = Array.from(trimmedPass).length < minAdminPasswordLength
+  const loginReady = !tooShort && trimmedPass !== benchmarkEnv.BENCHMARK_FSC_CONTROL_KEY?.trim() && !['BENCHMARK_SERVICE_TOKEN','FINANCE_API_KEY','KRX_API_KEY','DATA_GO_KR_KEY','CUSTOMS_API_KEY','FRED_API_KEY',
+    'ECOS_API_KEY','BOK_API_KEY','DART_API_KEY','OPEN_DART_API_KEY','OPENDART_API_KEY'].some(name=>trimmedPass===env[name]?.trim())
   const store = await marketStore({load, directory: env.DATA_DIR})
   const benchmark = benchmarkApi(() => store.peek())
   const privateBenchmark = benchmarkProvider({env:benchmarkEnv, readCachedMarket:() => store.peek(), readComparisonMarket:() => store.peek().snapshot})
@@ -235,7 +238,7 @@ export async function app(options={}) {
   // Scheduled checks and cold starts collect independently of browser authentication.
   web.once('listening', () => {
     if (!feedReady) console.warn('feed_setup_required')
-    if (!loginReady) console.info('admin_disabled', !pass.trim() ? 'unset' : pass.trim().length < 16 ? 'too_short' : 'use_distinct_password')
+    if (!loginReady) console.info('admin_disabled', !trimmedPass ? 'unset' : tooShort ? 'too_short' : 'use_distinct_password')
   })
   if (import.meta.main) {
     // The existing Render service can prefetch independently of the admin UI.
