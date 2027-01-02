@@ -97,7 +97,8 @@ async function fromKrx(fetchImpl, key, day, markets) {
   return stocks;
 }
 
-export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOnly = false, signal, observeResult} = {}) {
+export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOnly = false, benchmarkRows = false, signal, observeResult} = {}) {
+  const strictTable = codesOnly || benchmarkRows;
   const url = new URL(FSC);
   // The portal displays both encoded and decoded versions of a key.
   const decoded = decodeURIComponent(key);
@@ -122,37 +123,47 @@ export async function fromFsc(fetchImpl, key, day, markets, onComplete, {codesOn
     resultMessage = safeMessages.has(response.header.resultMsg) ? response.header.resultMsg : null;
     if (/^[0-9]{1,3}$/.test(status)) observeResult?.({http_status:httpStatus,result_code:status,result_message:resultMessage});
     if (['20', '30', '31', '32', '401', '403'].includes(status)) throw failure('AUTH');
+    if (benchmarkRows) check(status === '00' && httpStatus === 200);
     if (status === '03' && page === 1) return [];
     check(status === '00' || status === '0');
     const { body } = response;
     total ??= number(body.totalCount);
     check(total === number(body.totalCount) && total <= 10000);
-    if (codesOnly || body.pageNo != null) check(number(body.pageNo) === page);
+    if (strictTable || body.pageNo != null) check(number(body.pageNo) === page);
     if (!total) {
       const items = body.items?.item;
       check(page === 1 && (items == null || (Array.isArray(items) && items.length === 0)));
-      if (codesOnly) onComplete?.({source:'FSC_TOTAL_COUNT',day,total:0,pages:1,kospi:0,marketRows,unique:0,received_rows:0});
+      if (strictTable) onComplete?.({source:'FSC_TOTAL_COUNT',day,total:0,pages:1,kospi:0,marketRows,unique:0,received_rows:0});
       return [];
     }
     const items = body.items.item;
     const rows = Array.isArray(items) ? items : [items];
     check(rows.length > 0);
+    if (benchmarkRows) check(rows.length === Math.min(1000, total - received));
     for (const row of rows) {
       const market = row.mrktCtg ?? row.mrktCls;
       check(row.basDt === day && typeof market === 'string');
       check(typeof row.srtnCd === 'string' && /^[0-9A-Z]{6}$/.test(row.srtnCd) && !seen.has(row.srtnCd));
       seen.add(row.srtnCd);
-      if (codesOnly) check(['KOSPI','KOSDAQ','KONEX'].includes(market) && row.srtnCd !== '000000');
-      if (codesOnly) marketRows[market]++;
+      if (strictTable) check(['KOSPI','KOSDAQ','KONEX'].includes(market) && row.srtnCd !== '000000');
+      if (strictTable) marketRows[market]++;
       if (codesOnly && market === 'KOSPI' && [row.clpr,row.lstgStCnt,row.mrktTotAmt].every(
         value => value != null && /^\d+$/.test(String(value)) && BigInt(value) > 0n)) kospiPrices++;
-      if (markets.includes(market)) stocks.push(codesOnly ? {code:row.srtnCd,market} : quote(row, 'FSC', day, market, decoded));
+      if (!markets.includes(market)) continue;
+      if (benchmarkRows) {
+        check(!row.srtnCd.includes(decoded));
+        if (market === 'KOSPI') {
+          check(typeof row.itmsNm === 'string' && row.itmsNm.trim().length > 0 &&
+            row.itmsNm.length <= 160 && !/[<>\u0000-\u001f]/.test(row.itmsNm) && !row.itmsNm.includes(decoded) && !row.itmsNm.includes(key));
+          stocks.push({code:row.srtnCd, name:row.itmsNm.trim(), market, close:row.clpr, shares:row.lstgStCnt, cap:row.mrktTotAmt});
+        } else stocks.push({code:row.srtnCd,market});
+      } else stocks.push(codesOnly ? {code:row.srtnCd,market} : quote(row, 'FSC', day, market, decoded));
     }
     received += rows.length;
     check(received <= total);
     if (received === total) {
       if (onComplete) onComplete({source:'FSC_TOTAL_COUNT', day, total, pages:page, kospi:stocks.filter(r=>r.market === 'KOSPI').length,
-        ...(codesOnly ? {marketRows,unique:seen.size,http_status:httpStatus,result_code:status,result_message:resultMessage,received_rows:received,
+        ...(strictTable ? {marketRows,unique:seen.size,http_status:httpStatus,result_code:status,result_message:resultMessage,received_rows:received,
           kospi_rows_with_close_shares_cap:kospiPrices} : {})});
       return stocks;
     }
