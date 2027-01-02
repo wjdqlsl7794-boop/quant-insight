@@ -1,6 +1,7 @@
 import {createHash, timingSafeEqual} from 'node:crypto'
 import {readKrxRows, fromFsc, MIN_ROWS} from './feed.mjs'
 import {fscControl} from './benchmark-control.mjs'
+import {fscAllBenchmark} from './benchmark-fsc-all.mjs'
 import {krxAvailability} from './benchmark-availability.mjs'
 import {marketDay} from './public/calendar-engine.js'
 
@@ -12,8 +13,8 @@ const EXCLUDED_GROUPS = new Set([
   '수익증권', '주식예탁증권', '외국주권', '외국주식예탁증권', '외국주식', '상장지수펀드',
   'ETF', 'ETN', '신주인수권증권', '신주인수권증서',
 ])
-const privateRoutes = new Set(['snapshot','constituents','latest','validation','history','control','availability'])
-const dateRoutes = new Set(['snapshot','constituents','validation','control','availability'])
+const privateRoutes = new Set(['snapshot','constituents','latest','validation','history','control','availability','fsc-kospi-all'])
+const dateRoutes = new Set(['snapshot','constituents','validation','control','availability','fsc-kospi-all'])
 const codePattern = /^[0-9A-Z]{6}$/
 const compareCode = (a,b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0
 
@@ -179,6 +180,7 @@ export function benchmarkProvider({env, readCachedMarket, readComparisonMarket, 
   // Bounded process cache. Durable history is read back by the Sites consumer from its DB.
   const cache = new Map(), failures = new Map(), running = new Map(), history = []
   const independentControl = fscControl({env,fetchControl,fetchImpl,clock,minimumCount:MIN_ROWS.KOSPI})
+  const fscAll = fscAllBenchmark({env,fetchControl,fetchImpl,clock})
   const auditKrx=krxAvailability({env,fetchRows,fetchImpl,clock})
   let minute = -1, starts = 0
   async function collect(date, key, minimumReceipt) {
@@ -268,13 +270,23 @@ export function benchmarkProvider({env, readCachedMarket, readComparisonMarket, 
     if (!privateRoutes.has(route)) return null
     const probe = method === 'HEAD' && route === 'snapshot'
     if (method !== 'GET' && !probe) return errorReply(405,'METHOD')
-    const denied = checkAccess(env,auth,!['control','availability'].includes(route))
+    const denied = checkAccess(env,auth,!['control','availability','fsc-kospi-all'].includes(route))
     if (denied) return denied
     const dated = dateRoutes.has(route)
     const auditKrxRows=route==='availability' && query.getAll('krx').length===1 && query.get('krx')==='1'
     if (Array.from(query.keys()).some(k=>(k!=='date' || !dated) && !(k==='krx' && auditKrxRows)) || query.getAll('date').length !== Number(dated))
       return errorReply(400,'INVALID_QUERY')
     if (probe) return isoDate(query.get('date')) ? {status:204,body:null} : errorReply(400,'INVALID_QUERY')
+    if (route === 'fsc-kospi-all') {
+      const date = query.get('date')
+      if (!isoDate(date)) return errorReply(400,'INVALID_QUERY')
+      const kst = new Date(clock()+9*3600000).toISOString()
+      const today = kst.slice(0,10)
+      const session = marketDay(date,'KR')
+      if (date > today || (date === today && (kst.slice(11,16) < '15:30' ||
+          session === '주말' || session.endsWith('휴장')))) return errorReply(409,'SESSION_NOT_CLOSED')
+      return await fscAll(date, expectedFscRelease(date))
+    }
     if (route === 'control' || route === 'availability') {
       const date = query.get('date'), now = clock()
       if (!isoDate(date)) return errorReply(400,'INVALID_QUERY')

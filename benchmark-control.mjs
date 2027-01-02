@@ -1,11 +1,15 @@
 // Independent FSC population validation. The authenticated diagnostic exposes only
 // dated aggregate counts. Codes stay in this bounded process cache for internal joins.
+export function fscBenchmarkKey(env) {
+  return env.FINANCE_API_KEY?.trim() || (env.BENCHMARK_FSC_CONTROL_ONLY === '1' ? env.BENCHMARK_FSC_CONTROL_KEY : env.DATA_GO_KR_KEY)?.trim()
+}
+
 export function fscControl({env,fetchControl,fetchImpl,clock,minimumCount}) {
   const cache = new Map(), running = new Map()
   let minute = -1, starts = 0
   const fail = (reason,status=503) => ({status,reason})
   async function load(date) {
-    const key = env.FINANCE_API_KEY?.trim() || (env.BENCHMARK_FSC_CONTROL_ONLY === '1' ? env.BENCHMARK_FSC_CONTROL_KEY : env.DATA_GO_KR_KEY)?.trim()
+    const key = fscBenchmarkKey(env)
     if (!key) return fail('UNIVERSE_CONTROL_NOT_CONFIGURED')
     let proof, rows, receipt
     const upstreamFailure = reason => ({...fail(reason),receipt})
