@@ -66,3 +66,15 @@
   #researchBoard .r8leaders a{min-width:0}
   #researchBoard .r9rail{gap:3px 11px}
 }
+
+#researchBoard .longStyles{display:grid;gap:18px;padding:var(--pad);line-height:1.65}
+#researchBoard .longHead,#researchBoard .longFoot{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+#researchBoard .longHead{justify-content:space-between}
+#researchBoard .longHead small{color:var(--accent);font-size:12px;font-weight:650}
+#researchBoard .longHead h2{margin:4px 0 0;font-size:clamp(18px,2vw,23px)}
+#researchBoard .longHead a.longOpen{display:inline-flex;align-items:center;padding:10px 16px;background:var(--accent);border-radius:8px;color:var(--bg);font-weight:720;text-decoration:none}
+#researchBoard .longSources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+#researchBoard .longSources>div{display:grid;gap:4px;background:var(--shade);border:1px solid var(--line);padding:15px 18px;border-radius:9px;font-size:14px}
+#researchBoard .longSources b{color:var(--accent);font-size:15px;margin-bottom:2px}
+#researchBoard .longStyles p,#researchBoard .longFoot{margin:0;color:var(--muted);font-size:13px;word-break:keep-all}
+#researchBoard .longFoot{border-top:1px solid var(--line);padding-top:12px}

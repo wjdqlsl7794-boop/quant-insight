@@ -9,14 +9,14 @@ import {safe,percent,signed,tone} from './terminal-chart.js'
 const root=document.getElementById('researchBoard')
 const factor=root.dataset.mode==='factor'
 const tabs=factor?{price:'가격',value:'가치',growth:'성장',quality:'퀄리티',earnings:'어닝',multi:'복합',academic:'외부 학술'}:
-  {styles:'QP 자체 스타일',fn:'FnIndex',wise:'WiseIndex',etfs:'ETF',indices:'QP 독자 지수'}
+  {styles:'QP 자체 스타일',master:'MasterDB 장기지수',etfs:'ETF',indices:'QP 독자 지수'}
 const categories={price:['momentum','reversal','midTrend','longTrend','lowVol','highVol','lowBeta','highBeta','small','liquid'],
   value:['value','broad9','sector9','finance9'],growth:['growth','investment','aggressive'],quality:['quality','profitability','strength'],
   earnings:['sales9','op9','margin9','improve9','leverage9'],
   multi:['composite','qualityValue','qualityMomentum','defensive']}
 const styleIds=factorsV9.filter(id=>id!=='reversal')
 const key='quantport.public.aggregate.9.1'
-let tab=Object.keys(tabs)[0],w='cap10',data=archive9,state=factor?'공개 집계 보관본':'공개 자료 확인 중'
+let tab=!factor&&new URLSearchParams(location.search).get('tab')==='master'?'master':Object.keys(tabs)[0],w='cap10',data=archive9,state=factor?'공개 집계 보관본':'공개 자료 확인 중'
 const finite=Number.isFinite
 const dt=x=>typeof x==='string'&&/^20\d\d-\d\d-\d\d$/.test(x)&&!isNaN(Date.parse(x))
 function valid(d){
@@ -112,16 +112,62 @@ function indices(){
     (paths.length?table(labels,paths):dim('완전한 지수 원장이 없습니다.'))+
     dim('시장·규모 지수는 순수 시총을 유지합니다. 순수 시총 원장이 완결된 '+paths.length+'개 지수 중 선택 상한을 충족하지 못한 지수는 N/A입니다. 관측 기간이 부족한 수익률과 연율 통계는 제공하지 않습니다. '+link('/indices.html','전체 지수 · 보류 사유 · 비중 상한 비교 ↗'))
 }
+// This is a directory, never a copy of the private feed. Only a user-initiated
+// document navigation can reach the Mac. There is no loopback fetch or token handoff.
+let sessionState='unknown',checkId=0,expiry
+const onMac=()=>location.hostname==='127.0.0.1'
+function longStyles(){
+  const local=onMac()
+  const signedIn=sessionState==='active'
+  const status=local?'맥북 통합 화면':signedIn?'웹 관리자 로그인 완료':sessionState==='guest'?'공개 화면':
+    sessionState==='offline'?'웹 인증 연결 지연':'웹 인증 확인 중'
+  const go=local?'/admin#master':'http://127.0.0.1:3718/open-styles'
+  return '<section class="longStyles" aria-label="MasterDB 장기지수">'+
+    '<div class="longHead"><div><small>STYLE INDICES　 /　 '+status+'</small><h2>KRX · WiseIndex 장기 스타일지수</h2></div>'+
+    '<a class="longOpen" rel="noreferrer noopener" href="'+go+'">'+(signedIn?'맥북에서 장기지수 열기 →':'맥북 관리자 화면에서 열기 →')+'</a></div>'+
+    '<div class="longSources"><div><b>WiseIndex</b><span>WMI500 순수가치 · WMI500 순수성장</span><span>WISE 로우볼 · WISE 스마트베타 Quality</span></div>'+
+    '<div><b>KRX</b><span>KOSPI200 고배당</span><span>KOSPI · KOSDAQ 대형주, 중형주, 소형주</span></div></div>'+
+    '<p>맥북에서 <strong>QuantPort.command</strong>를 실행해 두세요. 이 브라우저를 처음 연결하거나 세션이 만료되면 맥북 승인이 필요합니다. 장기 수익률과 차트, 한국 국면별 성과, 백테스트는 승인된 맥북에서 열립니다.</p>'+
+    '<div class="longFoot">'+source('https://www.wiseindex.com/','WiseIndex')+source('https://www.fnindex.co.kr/','FnIndex 별도 자료실')+
+    '<span>FnIndex는 별도 원천이며 이 지수 목록에 포함되지 않습니다.</span></div></section>'
+}
+function dropSession(){
+  ++checkId
+  clearTimeout(expiry)
+  sessionState='unknown'
+  if(tab==='master')render()
+}
+async function checkAdmin(){
+  if(factor||onMac()||tab!=='master')return
+  const id=++checkId,started=Date.now()
+  clearTimeout(expiry)
+  try{
+    const r=await fetch('/api/market?view=session',{credentials:'same-origin',cache:'no-store',
+      signal:AbortSignal.timeout(23000),redirect:'error'})
+    const result=await r.json()
+    if(id!==checkId)return
+    const ttl=result.sessionTTL-(Date.now()-started)
+    if(r.ok&&result.authenticated===true&&Number.isSafeInteger(ttl)&&ttl>0){
+      sessionState='active'
+      expiry=setTimeout(()=>{dropSession();checkAdmin()},ttl)
+    }else sessionState=r.status===401?'guest':'offline'
+  }catch{if(id!==checkId)return;sessionState='offline'}
+  if(tab==='master')render()
+}
+if(!factor){
+  window.addEventListener('pagehide',dropSession)
+  window.addEventListener('pageshow',e=>{if(e.persisted)checkAdmin()})
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkAdmin()})
+  if(typeof BroadcastChannel==='function'){
+    const signout=new BroadcastChannel('port.signout')
+    signout.onmessage=e=>{if(e.data==='logout'){dropSession();sessionState='guest';if(tab==='master')render()}}
+  }
+}
 function references(){
   if(tab==='academic')return '<h3>Kimchi Data Library <span class="r9pending">LICENSE_PENDING</span></h3>'+dim('이현열 · KoreaFactors의 한국 보통주 총수익률 연구입니다. RMRF는 시장 초과수익률입니다. SMB·HML·RMW·CMA는 금융주 제외 후 6월에 재구성하며 MOM은 금융주 포함 월별로 재구성합니다.')+
     dim('일별·월별, 동일가중·시총가중 원자료가 구분됩니다. 공개 재배포 및 자동 수집 허가 미확인으로 QP 자체 수익률과 분리해 출처만 연결합니다.')+
     dim(source('https://www.koreafactors.com/methodology.html','산출 방법론')+'　'+source('https://www.koreafactors.com/downloads.html','공식 자료실'))
-  if(tab==='fn'||tab==='wise'){
-    const fn=tab==='fn'
-    return '<h3>'+tabs[tab]+' <span class="r9pending">LICENSE_PENDING</span></h3>'+
-      dim('공개 시계열 제공 보류 · 지수별 재배포 권한과 배당 반영 기준 확인이 필요합니다. '+tabs[tab]+'의 수익률을 다른 제공사나 QP 지수로 대체하지 않습니다.')+
-      dim(source(fn?'https://www.fnindex.co.kr/':'https://www.wiseindex.com/',tabs[tab]+' 공식 사이트')+'　'+link('/indices.html','QP 연구 지수 ↗'))
-  }
+  if(tab==='master')return longStyles()
   const funds=etfCatalog.filter(x=>x.strategies.length)
   return dim('운용사 공시 기준 · 전략이 유사한 ETF를 연결합니다. 실제 종목과 가중 방식은 QP 지수마다 다릅니다. 가격 성과는 ETF 화면의 검증된 시세 범위에서 확인하세요.')+
     table(['상품','스타일','기초지수','연 총보수','정보 기준','출처'],funds.map(p=>'<td>'+link('/etf.html?code='+p.code,p.name+' ↗')+'</td><td>'+safe(p.style)+'</td><td>'+safe(p.index)+'</td>'+cell(p.fee/100,x=>(x*100).toFixed(2)+'%')+'<td>'+safe(p.checked)+'</td><td>'+source(p.source,'운용사')+'</td>'))
@@ -141,7 +187,17 @@ function render(){
 root.addEventListener('click',e=>{
   const b=e.target.closest('[data-r8tab],[data-r8weight]')
   if(!b)return
-  if(b.dataset.r8tab)tab=b.dataset.r8tab
+  if(b.dataset.r8tab){
+    tab=b.dataset.r8tab
+    if(!factor){
+      const url=new URL(location.href)
+      if(tab==='master')url.searchParams.set('tab','master')
+      else url.searchParams.delete('tab')
+      history.replaceState(history.state,'',url)
+      dropSession()
+      checkAdmin()
+    }
+  }
   else w=b.dataset.r8weight
   render()
   root.querySelector(b.dataset.r8tab?'[data-r8tab="'+tab+'"]':'[data-r8weight="'+w+'"]').focus({preventScroll:true})
@@ -176,4 +232,4 @@ async function refresh(){
   const badge=root.querySelector('#r8state')
   if(badge)badge.textContent=state+'　·　'+(tab==='indices'?'':'신호 '+data.signal+'　→　')+'종가 '+data.date
 }
-if(!factor)refresh()
+if(!factor){checkAdmin();refresh()}

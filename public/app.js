@@ -350,7 +350,7 @@ function researchCenter(access,feed){
   const cards=researchMarkets(data,feed).map(x=>'<div><b>'+x.market+' · '+n(x.count)+'종목</b><strong>상승 '+(100*x.share).toFixed(1)+'%</strong><progress max="1" value="'+x.share+'" aria-label="'+x.market+' 상승 비율"></progress><small>상승 '+n(x.up)+'　하락 '+n(x.down)+'　중앙값 '+signed(x.median)+'</small></div>')
   const rooms=researchRooms(access).map(x=>x.link?'<a href="'+x.link+'" '+(x.local?'target="_blank" rel="noopener noreferrer"':'')+'>'+esc(x.label)+'<small>'+(x.local?'로컬 ↗':'웹 ↓')+'</small></a>':'<span>'+esc(x.label)+' · 조회 보류</span>')
   return '<div class="researchMarkets">'+cards.join('')+'</div><div class="webResearch"><a href="/styles.html#kr">KRX 지수 · 월말 이력 →</a><a href="/etf.html#etfOwner">ETF 가격 · NAV 비교 →</a></div>'+
-    '<h3>연구 작업실</h3><p>맥북에서 QuantPort-Private.command를 실행하고 브라우저 요청을 승인하세요. 로컬 창은 별도로 잠가 주세요. 웹에 원장이나 로그인 정보를 전송하지 않습니다.</p>'+
+    '<h3>연구 작업실</h3><div class="webResearch"><a href="/styles.html?tab=master">스타일 · MasterDB 장기지수 →</a></div><p>장기지수는 맥북에서 QuantPort.command를 실행한 뒤 스타일 탭에서 여세요. 아래 개별 연구 메뉴는 QuantPort-Private.command를 실행하고 브라우저 요청을 승인하세요. 로컬 창은 별도로 잠가 주세요. 웹에 원장이나 로그인 정보를 전송하지 않습니다.</p>'+
     '<div class="researchRooms">'+rooms.join('')+'</div>'
 }
 function ownerResearch(result) {
