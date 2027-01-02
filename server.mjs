@@ -109,6 +109,13 @@ export async function app(options={}) {
         return json(reply.status, reply.body)
       }
       if (method === 'GET' && path === '/healthz') return json(200,{ok:true})
+      // Admin read readiness. Keep liveness independent of data availability.
+      // This never calls the upstream API or exposes holdings/configuration.
+      if (method === 'GET' && path === '/readyz') {
+        const {snapshot,error}=store.peek()
+        const ok=Boolean(feedReady && loginReady && snapshot?.stocks?.length)
+        return json(ok?200:503,{ok,degraded:!ok||Boolean(error)})
+      }
       if (['GET','HEAD'].includes(method) && publicFiles.has(path)) {
         const [file,mime] = publicFiles.get(path)
         const data = await readFile(new URL('./public/' + file,import.meta.url))
