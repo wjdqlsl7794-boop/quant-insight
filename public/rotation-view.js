@@ -222,7 +222,12 @@ export function historyView(){
           area.replaceChildren(select,charts)
           render()
         }else area.replaceChildren()
-        if(d.complete||d.warning||d.retryAfterMs>5000)return
+        if(!d.complete&&(d.warning||d.retryAfterMs>5000||batch===15)){
+          const wait=Math.ceil((d.retryAfterMs||0)/1000)
+          message.textContent+=' · 일부 기간만 수신됨. '+(wait?wait+'초 뒤 ':'')+'월말 이력 갱신을 누르면 저장된 기간부터 이어집니다.'
+          return
+        }
+        if(d.complete)return
         await new Promise(resolve=>setTimeout(resolve,Math.max(1600,d.retryAfterMs||0)))
         if(signal.aborted)return
       }

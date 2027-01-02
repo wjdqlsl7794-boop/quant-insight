@@ -77,3 +77,31 @@ export function treemap(values,width,height) {
   if (indices.length) layout(indices,0,0,width,height)
   return cells
 }
+
+// The route is a fixed local screen name. No market data or session is passed.
+const rooms=[
+  ['master','MasterDB','admin'],['factor','스타일 비교','styles'],['fnindex','FnIndex 매핑','directory11'],
+  ['wiseindex','WiseIndex','index11'],['vendorETF','ETF 연구','etfs'],['earnings','어닝 분석','earn11'],
+  ['revision','추정치 변화','revision11'],['surprise','실적 서프라이즈','surprise11'],
+  ['factor','팩터 일별 손익','daily11'],['backtest','장기 표본 외 검증','walk11'],
+  ['regime','국면별 분석','regime'],['master','업데이트 및 검증','updates']
+]
+export function researchRooms(access){
+  return rooms.map(([id,label,tab])=>{
+    const rules=access.filter(x=>x.id===id)
+    const rule=rules.length===1?rules[0]:null
+    const local=rule?.license==='LOCAL_ONLY'
+    const approved=rule?.license==='PRIVATE_WEB_ALLOWED'&&rule.quality==='PASS'
+    return {label,link:local?'http://127.0.0.1:3717/#'+tab:approved?'#approved-'+id:null,local}
+  })
+}
+export function researchMarkets(data,feed){
+  if(!['KRX','FSC'].includes(feed.id)||data.source!==feed.id||data.asOf!==feed.end||
+    data.fetchedAt!==feed.receivedAt||feed.rows!==data.stocks.length)return []
+  return ['KOSPI','KOSDAQ'].flatMap(market=>{
+    const stocks=data.stocks.filter(s=>s.market===market&&Number.isFinite(s.rate))
+    if(!stocks.length)return []
+    const {up,median,down}=summarize(stocks,{})
+    return [{market,up,median,down,count:stocks.length,share:up/stocks.length}]
+  })
+}

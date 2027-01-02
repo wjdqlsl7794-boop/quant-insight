@@ -79,7 +79,9 @@ function filterKrx(){
 $('order').replaceChildren(...terms.map(t=>new Option(t+' 수익률순',t)))
 $('order').value='3M'
 for(const id of ['filter','order','search'])$(id).oninput=()=>{limit=50;renderKrx()}
+let quoteEpoch=0
 async function fetchKrx(){
+  const epoch=++quoteEpoch
   const status=$('krxStatus')
   $('retry').disabled=true
   resetHistory()
@@ -94,6 +96,7 @@ async function fetchKrx(){
       if(r.status===401)status.append('　',link('/admin','관리자 로그인 →'))
       return
     }
+    if(epoch!==quoteEpoch)return
     snapshot=d
     status.textContent='KRX  ·  '+d.asOf+' 종가  /  지수 '+d.items.filter(x=>x.kind==='index').length+'개  ·  ETF '+
       d.items.filter(x=>x.kind==='etf').length+'개'+(d.warning?'  ·  갱신 지연':'')+
@@ -111,7 +114,9 @@ mountStyles($('strategy'))
 import {mountStudy} from './study-view.js'
 mountStudy($('longStudy'))
 addEventListener('pageshow',e=>{if(e.persisted&&location.hash==='#kr')fetchKrx()})
-addEventListener('pagehide',()=>{resetHistory();snapshot=null;$('historyTools').hidden=$('krxData').hidden=true;$('krxTable').replaceChildren();$('krxStatus').textContent='관리자 세션 확인 중'})
+function lockQuotes(){quoteEpoch++;resetHistory();snapshot=null;$('historyTools').hidden=$('krxData').hidden=true;$('krxTable').replaceChildren();$('krxStatus').textContent='관리자 로그인을 확인하세요.'}
+addEventListener('pagehide',lockQuotes)
+if(typeof BroadcastChannel==='function'){const channel=new BroadcastChannel('port.signout');channel.onmessage=e=>{if(e.data==='logout')lockQuotes()}}
 
 let rows=[],n=3,spread=false
 const pairs=[['IVE','IVW'],['IWM','IVV'],['MTUM','SPLV'],['QUAL','VYM']]
