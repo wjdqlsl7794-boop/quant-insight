@@ -1,3 +1,4 @@
+import {sessionBasis,haltedAtClose} from './session-basis.js'
 // QP_SCREEN_V5 separates signal-date eligibility, stock ranking and realised P&L.
 // Inputs are public buildTape sessions. Amounts are won. Returns are decimals.
 import {financialMap} from './fundamental-v5.js'
@@ -16,8 +17,8 @@ const get=(map,code)=>map instanceof Map?map.get(code):Object.hasOwn(map??{},cod
 export const financial=f=>['value','quality','growth','investment','strength','composite'].includes(f)
 const flags=q=>q.suspended===true||q.managed===true||q.tradable===false||q.delisted===true
 const valid=q=>q?.close>0&&q.value>0&&q.volume!==0&&!flags(q)
-const boundary=(q,prev)=>q?.break===true||q?.corporateAction===true||Math.abs(q?.rate)>30.5||
-  !!(q?.close>0&&prev?.close>0&&Math.abs(q.close/prev.close-1-q.rate/100)>.005)
+const boundary=(q,prev,date,prior)=>haltedAtClose(q,date)||q?.break===true||q?.corporateAction===true||Math.abs(q?.rate)>30.5||
+  !!(q?.close>0&&prev?.close>0&&sessionBasis(q,prev,date,prior)===null)
 const sideMetric={momentum:'trend',weak:'trend',small:'cap',liquid:'turnover',lowVol:'vol',lowBeta:'beta'}
 function security(q,signal){
   if(q.type)return q.type
@@ -32,7 +33,7 @@ function completeReturn(tape,i,code,n){
   let wealth=1
   for(let j=i-n+1;j<=i;j++){
     const q=tape[j].byCode.get(code)
-    if(!valid(q)||boundary(q,tape[j-1]?.byCode.get(code)))return null
+    if(!valid(q)||boundary(q,tape[j-1]?.byCode.get(code),tape[j].date,tape[j-1]?.date))return null
     wealth*=1+q.rate/100
   }
   return wealth-1
@@ -51,7 +52,7 @@ export function screenEligibility(tape,j,s,{minCap=1e11,minValue=1e9,minRatio=.9
   const avgValue=quotes.every(x=>number(x?.value))?mean(quotes.map(x=>x.value)):null
   if(ratio<minRatio)reasons.push('거래일 비율')
   if(!(avgValue>0&&avgValue>=minValue&&avgValue<=maxValue))reasons.push('거래대금')
-  if(quotes.some((x,k)=>boundary(x,k?quotes[k-1]:tape[j-20]?.byCode.get(s.code))))reasons.push('가격 단절')
+  if(quotes.some((x,k)=>boundary(x,k?quotes[k-1]:tape[j-20]?.byCode.get(s.code),tape[j-19+k].date,tape[j-20+k]?.date)))reasons.push('가격 단절')
   if(quotes.every(x=>x?.close===s.close))reasons.push('20일 가격 불변')
   const turnover=quotes.every(q=>q?.cap>0&&number(q.value))?mean(quotes.map(q=>q.value/q.cap)):null
   return {reasons,avgValue,ratio,turnover}
@@ -173,7 +174,7 @@ export function screenV5(tape,options={}){
   const benchmark=day.kospi>0&&tape[j].kospi>0?day.kospi/tape[j].kospi-1:null
   for(const row of scores){
     const today=day.byCode.get(row.code)
-    const r=valid(today)&&!boundary(today,row)?today.rate/100:null
+    const r=valid(today)&&!boundary(today,row,day.date,signal)?today.rate/100:null
     const quarter=completeReturn(tape,i,row.code,63)??get(get(risks,day.date),row.code)?.quarter
     Object.assign(row,{today,r,week:completeReturn(tape,i,row.code,5),month:completeReturn(tape,i,row.code,21),
       quarter:number(quarter)?quarter:null,active:number(r)&&number(benchmark)?r-benchmark:null})

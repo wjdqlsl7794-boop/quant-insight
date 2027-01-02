@@ -1,10 +1,11 @@
+import {sessionBasis} from './session-basis.js'
 // All returns and weights are decimals. An index is a dated research cohort.
 // Future dates enter neither the signal nor the ranking of the constituents.
 import {legWeights,weighting,blockedWeight} from './basket-v8.js'
 import {signalV6} from './screen-v6.js'
 import {riskBundle} from './risk-snapshot.js'
 
-export const indexVersion='QP_INDEX_6.1'
+export const indexVersion='QP_INDEX_6.1_CA1'
 const modes=['large','mid','small']
 const sizes=['Large','Mid','Small']
 const capSort=(a,b)=>b.cap-a.cap||a.code.localeCompare(b.code)
@@ -30,9 +31,9 @@ export const indexFamily=Object.freeze([
 ].map(Object.freeze))
 const risk=new Set(['longTrend','lowVol','highVol','lowBeta','highBeta','qualityMomentum','defensive'])
 const disclosures=new Set(['value','growth','quality','profitability','investment','aggressive','qualityValue','qualityMomentum','composite'])
-const trusted=(s,p)=>s?.close>0&&p?.close>0&&s.name===p.name&&s.market===p.market&&
+const trusted=(s,p,date,prior)=>s?.close>0&&p?.close>0&&
   s.value>0&&s.volume!==0&&!s.suspended&&!s.delisted&&!s.managed&&!s.corporateAction&&!s.break&&
-  s.tradable!==false&&finite(s.rate)&&Math.abs(s.rate)<=30.5&&Math.abs(s.close/p.close-1-s.rate/100)<=.005
+  s.tradable!==false&&finite(s.rate)&&Math.abs(s.rate)<=30.5&&sessionBasis(s,p,date,prior)!==null
 const fail=(reason,extra={})=>({reason,...extra})
 const period=(d,m)=>Math.floor((Number(d.slice(0,4))*12+Number(d.slice(5,7))-1)/m)
 const quantiles=(rows,q)=>rows.filter((_,i)=>1+Math.floor((i+.5)*5/rows.length)===q)
@@ -105,14 +106,14 @@ export function indexDesk(tape,{financials=null}={}){
       // All buys, continued holdings, and disposals must have a clean execution quote.
       let turnover=0
       for(const code of new Set([...prior.keys(),...targets.keys()])){
-        if(!trusted(fill.byCode.get(code),signal.byCode.get(code)))return stop(code+' 체결·기업행동 확인 필요',fill.date)
+        if(!trusted(fill.byCode.get(code),signal.byCode.get(code),fill.date,signal.date))return stop(code+' 체결·기업행동 확인 필요',fill.date)
         turnover+=Math.abs((prior.get(code)?.weight||0)-(targets.get(code)?.weight||0))
       }
       const positions=[]
       for(const position of targets.values()){
         const prev=fill.byCode.get(position.code),today=close.byCode.get(position.code)
-        if(!trusted(today,prev))return stop(position.code+' 무거래·가격 단절 확인 필요',close.date)
-        const r=today.close/prev.close-1
+        if(!trusted(today,prev,close.date,fill.date))return stop(position.code+' 무거래·가격 단절 확인 필요',close.date)
+        const r=today.close/sessionBasis(today,prev,close.date,fill.date)-1
         positions.push({...position,r,impact:position.weight*r})
       }
       const r=sum(positions.map(s=>s.impact))

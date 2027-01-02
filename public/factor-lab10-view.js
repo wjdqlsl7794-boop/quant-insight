@@ -1,3 +1,4 @@
+import {referenceNote} from './session-basis.js'
 import {dailyLab,quintiles,baskets,pairs,schedule,pathSeries,legacyWindows,legacyPath,correlation} from './factor-lab10.js'
 import {factorsV9,definitionsV6} from './screen-v6.js'
 import {weighting} from './basket-v8.js'
@@ -96,12 +97,15 @@ function portfolio(path){
 }
 function dailyView(z,key){
   const {paths,signals,cfg}=z,d=definitionsV6[cfg.factor],path=paths[key],pair=['LS','SN'].includes(key)
+  const basis=path.rows.flatMap(r=>r.positions.map(p=>referenceNote(p.code,r.date)).filter(Boolean))
   const annual=signals.length>=252
   const has=quintiles.filter(k=>paths[k].stats)
   const qs=Object.fromEntries(has.map(k=>[k,pathSeries(paths[k].rows).map(p=>p.level)]))
   return `<h3>${safe(d.name)} · ${baskets[key]} · ${signals.length}거래일</h3>`+
     note(safe(d.formula)+'　/　'+safe(d.source)+'　/　'+safe(cfg.sector==='ALL'?cfg.market:cfg.sector))+
     (z.legacy?'<p class="caution">고정군 선정 이전의 사후 연구입니다. 생존편향이 있어 당시 거래 가능 성과로 사용할 수 없습니다.</p>':'')+
+    note('D등급 · 단기 연구. 공시가 확인된 권리락·배당락은 거래소 기준가로 제공 등락률을 검산합니다. 실제 배당 수령·공매도 수익을 보장하지 않습니다.')+
+    (basis.length?details('기준가 대조 · '+basis.length+'건',note(basis.map(safe).join(' / '))):'')+
     (path.stats?performance(path,pair,false)+portfolio(path)+
       details('일자별 체결과 비용',grid('일별 손익',['구성 신호일','기초 종가일','수익일','재선정','종목 수','롱','숏 기여','회전율','비용 합','대차료 포함분','순수익'],
         path.rows.map(r=>[r.signal,r.fill,r.date,r.rebalance?'예':'유지',r.positions.length,pct(r.long),pct(r.short),pct(r.turnover),pct(r.expense),pct(r.borrow),heat(r.r)]))):

@@ -1,3 +1,4 @@
+import {sessionBasis} from './session-basis.js'
 // Independent of the six original strategies. Only already-public arrays are inputs.
 import {signalV6,financialV6,longRiskV6,factorsV9} from './screen-v6.js'
 import {riskBundle} from './risk-snapshot.js'
@@ -40,10 +41,10 @@ function period(date,k){
   if(k==='week')return Math.floor((Date.parse(date)/86400000+3)/7)
   return Math.floor((serial(date.slice(0,7))-1)/({month:1,quarter:3,half:6}[k]))
 }
-function valid(s,p){
+function valid(s,p,date,prior){
   return p?.close>0&&s?.close>0&&s.volume!==0&&s.value>0&&finite(s.rate)&&Math.abs(s.rate)<=30.5&&
     !s.suspended&&!s.managed&&!s.delisted&&!s.break&&!s.corporateAction&&s.tradable!==false&&
-    s.name===p.name&&p.market===s.market&&Math.abs(s.close/p.close-1-s.rate/100)<=.005
+    sessionBasis(s,p,date,prior)!==null
 }
 function targets(rows,key,w){
   const out=new Map()
@@ -90,10 +91,10 @@ function step(s,key,rebalance,frame,signal,fill,today,settings){
   const positions=[],gap=(Date.parse(today.date)-Date.parse(fill.date))/86400000
   for(const c of new Set([...next.keys(),...s.prior.keys()])){
     const x=next.get(c),q=fill.byCode.get(c),p=today.byCode.get(c)
-    check(valid(q,signal.byCode.get(c)),fill.date+' · '+c+' 체결 확인 불가')
+    check(valid(q,signal.byCode.get(c),fill.date,signal.date),fill.date+' · '+c+' 체결 확인 불가')
     turnover+=Math.abs((x?.weight||0)-(s.prior.get(c)||0))
     if(!x)continue
-    check(valid(p,q),today.date+' · '+c+' 보유 시세·기업행동 점검 필요')
+    check(valid(p,q,today.date,fill.date),today.date+' · '+c+' 보유 시세·기업행동 점검 필요')
     const r=p.rate/100,impact=x.weight*r
     if(x.weight>0)long+=impact
     else short+=impact
@@ -144,7 +145,7 @@ export function dailyLab(tape,filings,opts={}){
     const x=[],y=[]
     if(frame.available)for(const row of frame.rows){
       const q=fill.byCode.get(row.code),p=today.byCode.get(row.code)
-      if(!valid(q,signal.byCode.get(row.code))||!valid(p,q))continue
+      if(!valid(q,signal.byCode.get(row.code),fill.date,signal.date)||!valid(p,q,today.date,fill.date))continue
       x.push(row.score)
       y.push(p.rate/100)
     }

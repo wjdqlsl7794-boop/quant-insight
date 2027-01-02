@@ -1,3 +1,4 @@
+import {sessionBasis} from './session-basis.js'
 // QP_SCREEN_V6: one observation day per universe. Filters precede component Z scores.
 // 'market' computes before the optional sector display mask. 'sector' refits each component.
 import {legWeights,weighting,blockedWeight} from './basket-v8.js'
@@ -45,14 +46,14 @@ const byCap=(a,b)=>b.cap-a.cap||a.code.localeCompare(b.code)
 const get=(m,k)=>m instanceof Map?m.get(k):m?.[k]
 const check=(ok,message)=>{if(!ok)throw Error(message)}
 const positive=x=>finite(x)&&x>0
-const same=(q,p)=>q?.close>0&&q.value>0&&q.volume!==0&&!q.suspended&&!q.managed&&!q.delisted&&q.tradable!==false&&
-  !q.break&&!q.corporateAction&&Math.abs(q.rate)<=30.5&&(!p||p.close>0&&p.market===q.market&&p.name===q.name&&Math.abs(q.close/p.close-1-q.rate/100)<=.005)
+const same=(q,p,date,prior)=>q?.close>0&&q.value>0&&q.volume!==0&&!q.suspended&&!q.managed&&!q.delisted&&q.tradable!==false&&
+  !q.break&&!q.corporateAction&&Math.abs(q.rate)<=30.5&&(!p||sessionBasis(q,p,date,prior)!==null)
 function trailing(tape,i,code,n){
   if(i<n-1||n<=0)return null
   let nav=1
   for(let k=i-n+1;k<=i;k++){
     const s=tape[k].byCode.get(code),p=tape[k-1]?.byCode.get(code)
-    if(k&&!p||!same(s,p))return null
+    if(k&&!p||!same(s,p,tape[k].date,tape[k-1]?.date))return null
     nav*=1+s.rate/100
   }
   return nav-1
@@ -285,7 +286,7 @@ export function screenV6(tape,options={}){
   const benchmark=positive(day.kospi)&&positive(tape[i-1].kospi)?day.kospi/tape[i-1].kospi-1:null
   const first=tape.findIndex(d=>d.date.slice(0,4)===day.date.slice(0,4))
   for(const row of now.rows){
-    const today=day.byCode.get(row.code),r=same(today,row)?today.rate/100:null
+    const today=day.byCode.get(row.code),r=same(today,row,day.date,tape[i-1].date)?today.rate/100:null
     const quarter=i>=62?trailing(tape,i,row.code,63):get(get(risks,day.date),row.code)?.quarter
     Object.assign(row,{today,r,active:finite(r)&&finite(benchmark)?r-benchmark:null,
       week:trailing(tape,i,row.code,5),month:trailing(tape,i,row.code,21),quarter:finite(r)&&finite(quarter)?quarter:null,
