@@ -1,6 +1,16 @@
 // Public aggregate cache for the network-isolated factors page. Never serialize a
 // response object, a stock-level row, portfolio data or any imported material.
 import {koreaModel} from './kr-model.js'
+import {kalmanSeries} from './kalman.js'
+
+// The compact cache drops unclassified months, including the initial level.
+// Filter a validated full release first and never splice cached phase labels.
+export function styleRegimes(baseline,live){
+  const seed=koreaModel(baseline)?.series??[]
+  const next=koreaModel(live)?.series??[]
+  const current=next.length&&(!seed.length||(next[0].month<=seed[0].month&&next.at(-1).month>=seed.at(-1).month))
+  return kalmanSeries(current?next:seed).filter(r=>r.regime)
+}
 const cacheKey='quantport.public.style.summary.v1'
 export const styleLabels={large:'대형주',mid:'중형주',small:'소형주',lowVol:'저변동성',momentum:'단기 강세',market:'시장 전체',
   weak:'단기 약세',highVol:'고변동성',lowBeta:'저베타',highBeta:'고베타',liquid:'고유동성',illiquid:'저유동성',longTrend:'장기 모멘텀'}

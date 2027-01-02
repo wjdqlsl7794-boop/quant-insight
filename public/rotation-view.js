@@ -1,13 +1,8 @@
-import {node,group,head,grid,pct,cell,nameCell,horizons,phase,link,spark,wealth,tint,difference} from './research.js'
+import {node,group,head,grid,pct,cell,nameCell,horizons,link,spark,wealth,tint,difference} from './research.js'
 import {regimeKeys,leaders,spread,cumulative,conditional,trailingRank,sidePanel,krxPanel} from './rotation.js'
 import {readResearch,dataNote} from './rotation-store.js'
-import {readPublic} from './style-math.js'
+import {phases as phase,styleRegimes} from './style-math.js'
 import {initial} from './initial-edition.js'
-import {koreaModel} from './kr-model.js'
-function localRegime(){
-  const cached=readPublic(),base=koreaModel(initial.macro)?.series??[]
-  return cached.modelId==='KR_PUBLIC_REGIME_V2'&&cached.kr.at(-1)?.month>=base.at(-1)?.month?cached.kr:base
-}
 import {styleGroup} from './style-names.js'
 const month=d=>d?.slice(0,7)
 const lastDate=p=>p.rows.at(-1)?.date
@@ -154,14 +149,14 @@ function momentum(panel,series){
   return box
 }
 export function mountRotation(){
-  let bundle={},weight='vw'
-  const series=localRegime(),info=byId('krInfo'),panel=byId('indexView')
+  let bundle={},weight='vw',series=styleRegimes(initial.macro)
+  const info=byId('krInfo'),panel=byId('indexView')
   function draw(){
     const {indices,dg,portfolio}=bundle
     info.textContent=dataNote(bundle)||'저장된 국내 지수와 팩터 구성 파일이 없습니다.'
     panel.replaceChildren()
     if(indices){
-      drawPanel(panel,indices,series,'WMI500 · WISE · KRX',[['WMS30','WMS40'],['WSI0601','WSI0201'],['IKS500','IKS200'],['IKS225','IKS200']])
+      drawPanel(panel,indices,series,'WMI500 · WISE · KRX · 한국 4변수 칼만',[['WMS30','WMS40'],['WSI0601','WSI0201'],['IKS500','IKS200'],['IKS225','IKS200']])
     }
     if(dg)panel.append(momentum(dg,series))
     if(!indices&&!dg)panel.append(note('이 기기에 보존된 국내 지수 자료가 없습니다. 한국 스타일에서 공개 가격 기반 분석을 볼 수 있습니다.'))
@@ -173,15 +168,18 @@ export function mountRotation(){
     const view=node('div')
     root.append(tools,tip('KoreaFactors','각 신호의 양쪽 포트폴리오를 독립적으로 비교합니다. 수익성은 퀄리티의 한 요소이며, 저변동성 지수와 별도입니다.'),view)
     const angles=sidePanel(portfolio.rows,weight)
-    drawPanel(view,angles,series,'KoreaFactors · '+(weight==='vw'?'시총가중':'동일가중'),[['SMB0','SMB1'],['HML0','HML1'],['RMW0','RMW1'],['MOM0','MOM1']])
+    drawPanel(view,angles,series,'KoreaFactors · 한국 4변수 칼만 · '+(weight==='vw'?'시총가중':'동일가중'),[['SMB0','SMB1'],['HML0','HML1'],['RMW0','RMW1'],['MOM0','MOM1']])
   }
   readResearch().then(v=>{bundle=v;draw()}).catch(()=>{info.textContent='이 기기의 비공개 자료를 확인할 수 없습니다.'})
+  return rows=>{series=rows;draw()}
 }
 export function historyView(){
+  let series=styleRegimes(initial.macro),redraw=null
   const area=byId('historyView'),btn=byId('histLoad'),message=byId('histNote')
   let controller,reset=0
   const clear=()=>{
     reset++
+    redraw=null
     controller?.abort()
     area.replaceChildren()
     message.textContent=''
@@ -201,13 +199,14 @@ export function historyView(){
         const d=await res.json()
         if(own!==reset||signal.aborted)return
         if(!res.ok||d.source!=='KRX'||!Array.isArray(d.months)){
-          if(res.status===401||d.error==='AUTH')area.replaceChildren()
+          if(res.status===401||d.error==='AUTH'){redraw=null;area.replaceChildren()}
           throw Error(d.error==='LOGIN'?'관리자 로그인을 확인하세요.':'시장별 승인과 수신 상태를 확인하세요.')
         }
         if(d.catalog)for(const m of d.months)m.items=m.items.map(([i,close,r,excess])=>({...d.catalog[i],close,return:r,excess}))
         const data=krxPanel(d.months)
         const errors=Object.entries(d.errors||{}).map(([m,e])=>m+' '+e)
         message.textContent='한국거래소 통계정보 · '+d.loaded+' / '+d.total+'개월  '+errors.join('  ')+(d.warning?' · '+d.warning:'')
+        redraw=null
         if(data.list.length){
           const select=node('select')
           select.setAttribute('aria-label','월별 지수 분류')
@@ -216,8 +215,9 @@ export function historyView(){
           const render=()=>{
             const list=data.list.filter(x=>select.value==='전체'||styleGroup(x.detail.split(' · ').at(-1))===select.value)
             if(!list.length){charts.replaceChildren(note('선택한 분류에 해당하는 월말 지수가 없습니다.'));return}
-            drawPanel(charts,{...data,list},localRegime(),'한국거래소 통계정보')
+            drawPanel(charts,{...data,list},series,'한국거래소 통계정보 · 한국 4변수 칼만')
           }
+          redraw=render
           select.onchange=render
           area.replaceChildren(select,charts)
           render()
@@ -234,5 +234,5 @@ export function historyView(){
     }catch(e){if(own===reset)message.textContent=signal.aborted?'조회를 중단했습니다. 다시 누르면 기존 캐시에서 이어집니다.':e.message}
     finally{if(own===reset){controller=null;btn.textContent='월말 이력 갱신'}}
   }
-  return ()=>{clear();controller=null}
+  return {reset:()=>{clear();controller=null},update:rows=>{series=rows;redraw?.()}}
 }
