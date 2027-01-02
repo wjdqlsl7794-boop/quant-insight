@@ -1,11 +1,10 @@
-import {koreaModel} from './kr-model.js'
 import {initial} from './initial-edition.js'
 import {node,group,head,grid,nameCell,pct,cell,cards,factor,tint,horizons,ranks,spark,wealth,link} from './research.js'
 import {byRegime,trailing} from './quant-stats.js'
 import {readResearch} from './rotation-store.js'
 import {drilldown} from './leg-view.js'
 import {FACTORS} from './factor-stats.js'
-import {terms,stylePerformance,windowRows,conditionalStyle,readPublic,rememberPublic,phases,rollingFactors,spreadPerformance,conditionalSharpe,styleLabels,publicPairs,continuous,pairMetrics,rollingDaily,rollingRank,rollingSharpe,monthlyStyles,pairCorrelation,monthlyPair} from './style-math.js'
+import {styleRegimes,terms,stylePerformance,windowRows,conditionalStyle,readPublic,rememberPublic,phases,rollingFactors,spreadPerformance,conditionalSharpe,styleLabels,publicPairs,continuous,pairMetrics,rollingDaily,rollingRank,rollingSharpe,monthlyStyles,pairCorrelation,monthlyPair} from './style-math.js'
 const num=Number.isFinite
 const modes=[['vw','시가총액가중'],['ew','동일가중']]
 const periodControl=(terms,k,fn,label)=>group(terms.map(t=>[t,t]),k,fn,label)
@@ -197,18 +196,15 @@ function phaseTable(panel,items,kr,stat,select){
       td.append(node('small',r.n+'개월'+(r.n<12?' *':'')))
       return td
     })]
-  })),note('한국 월간 국면의 동월 절대 가격수익률 · 적중률은 양수인 달의 비율 · * 12개월 미만 · 발표 당시 자료를 복원하지 않은 사후 분석입니다.'))
+  })),note('한국 4변수 칼만 국면의 동월 절대 가격수익률 · 적중률은 양수인 달의 비율 · * 12개월 미만 · 발표 당시 자료를 복원하지 않은 사후 분석입니다.'))
 }
 const fineCell=text=>node('td',text,'labMuted')
-function publicSnapshot(){
+function publicSnapshot(macro){
   const cache=readPublic()
   const through=items=>items.map(s=>s.series.at(-1)?.date??'').sort().at(-1)??''
   const bundled=(initial?.market?.styles??[]).filter(populated)
   const current=through(cache.styles)>through(bundled)||through(cache.styles)===through(bundled)&&cache.styles.length>=bundled.length
-  const model=koreaModel(initial?.macro)
-  const saved=cache.modelId==='KR_PUBLIC_REGIME_V2'?cache.kr:[]
-  const base=model?.series.filter(r=>r.regime)??[]
-  const kr=(saved.at(-1)?.month??'')>=(base.at(-1)?.month??'')&&saved.length?saved:base
+  const kr=styleRegimes(initial?.macro,macro)
   return {styles:current?cache.styles:bundled,kr}
 }
 function quilt(series,label,mode='rank'){
@@ -263,7 +259,7 @@ function styleChart(items,levels,relative){
   draw()
   return panel
 }
-export function mountStyles(root){
+export function mountStyles(root,onRegimes=()=>{}){
   let w='vw',period='1W',relative=false,stat='mean'
   let {styles,kr}=publicSnapshot(),levels=initial?.market?.kospi??[],status='저장된 공개 자료 · 서버 확인 중',loading=true
   const draw=()=>{
@@ -341,16 +337,16 @@ export function mountStyles(root){
       if(!response.ok)throw Error()
       const data=await response.json()
       rememberPublic(data)
-      const safe=publicSnapshot()
+      const safe=publicSnapshot(data.macro)
       const live=Array.isArray(data.market?.styles)&&data.market.styles.some(s=>s.series?.length)
       const through=styles.flatMap(s=>s.series.at(-1)?.date??[]).sort().at(-1)??''
       if(live&&(data.market.asOf>through||data.market.asOf===through&&data.market.styles.filter(populated).length>=styles.filter(populated).length))styles=data.market.styles
       else if(safe.styles.length)styles=safe.styles
       levels=data.market?.kospi??[]
-      kr=koreaModel(data.macro)?.series?.filter(r=>r.regime)??safe.kr
+      kr=safe.kr
       status=live?'한국주식데이터 · '+(data.stale||data.market.stale?'갱신 지연':'공개 자료'):'신규 성과 대기'+(styles.length?' · 저장된 공개 자료':'')
     }catch{status='서버 응답 지연'+(styles.length?' · 저장된 공개 자료':'')}
-    loading=false;draw()
+    loading=false;draw();onRegimes(kr)
   }
   load()
 }
@@ -375,7 +371,7 @@ function phaseFactors(rows,kr,codes){
         ...(n>1?[pct(v.sd,'%',false),num(sharpe)?sharpe.toFixed(2):'변동 없음']:[])]
     }))
     panel.replaceChildren(head('한국 국면별 동월 팩터 성과',group(options,key,k=>{key=k;draw()},'한국 국면')),
-      node('p',kr.at(-1).month+' 판정까지 · 공통 '+n+'개월'+(n<12?' · 소표본':'')+' · KR_PUBLIC_REGIME_V2','minor'),table,
+      node('p',kr.at(-1).month+' 판정까지 · 공통 '+n+'개월'+(n<12?' · 소표본':'')+' · 한국 4변수 칼만','minor'),table,
       note('적중률은 양수 비율이며 조건부 샤프는 월 산술평균 ÷ 표본표준편차 × √12입니다. 실제 공표일을 복원하지 않은 사후 분석입니다.'))
   }
   draw()

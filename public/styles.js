@@ -15,8 +15,8 @@ $('theme').onclick=()=>{
   theme(document.documentElement.dataset.theme!=='dark')
   try{localStorage.setItem('quantport.theme',document.documentElement.dataset.theme)}catch{}
 }
-const resetHistory=historyView()
-mountRotation()
+const {reset:resetHistory,update:updateHistory}=historyView()
+const updateRotation=mountRotation()
 function tab(id){
   const entries=[['public','한국 스타일'],['kr','KRX·ETF'],['index','기존 지수'],['baskets','기존 구성'],['us','미국 ETF']]
   $('universe').replaceChildren(group(entries,id,k=>{location.hash=k},'스타일 자료'))
@@ -110,7 +110,7 @@ async function fetchKrx(){
 }
 $('retry').onclick=fetchKrx
 route()
-mountStyles($('strategy'))
+mountStyles($('strategy'),rows=>{updateRotation(rows);updateHistory(rows)})
 import {mountStudy} from './study-view.js'
 mountStudy($('longStudy'))
 addEventListener('pageshow',e=>{if(e.persisted&&location.hash==='#kr')fetchKrx()})
