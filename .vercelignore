@@ -1,0 +1,18 @@
+# Root allowlist for the Vercel web tier. Render builds from the Git repository.
+/*
+!/api/
+!/public/
+!/archive.mjs
+!/history-source.mjs
+!/market-intel-feed.mjs
+!/open-feed.mjs
+!/package.json
+!/proxy.mjs
+!/vercel.json
+/api/*
+!/api/*.js
+/public/*
+!/public/*.js
+!/public/*.html
+!/public/*.css
+!/public/*.svg
