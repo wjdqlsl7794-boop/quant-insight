@@ -45,17 +45,19 @@
       <span class="entryArt" aria-hidden="true"></span>
       <div class="entryInfo">
         <b>KOSPI &nbsp; / &nbsp; KOSDAQ</b>
-        <p id="feedStatus" aria-live="polite">일별 종가 확인 중</p>
+        <p id="feedStatus" aria-live="polite">KRX 일별 종가 · 관리자 전용</p>
       </div>
     </div>
     <div class="entryForm">
-      <h1 id="entryTitle">시장 데이터 연결 중</h1>
+      <h1 id="entryTitle">관리자 로그인</h1>
       <p id="entryNote" role="status">서버에서 최신 거래일을 확인하고 있습니다.</p>
-      <form id="login" hidden>
+      <form id="login" method="post" hidden>
         <label>접속 비밀번호<input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>
         <button class="primary">로그인</button>
       </form>
-      <button id="recheck" hidden>다시 확인</button>
+      <button type="button" id="showResearch" class="primary" hidden>관리자 연구 보기 ↓</button>
+      <button type="button" id="recheck" hidden>다시 확인</button>
+      <button type="button" data-signout id="entryLogout" hidden>로그아웃</button>
       <p class="entrySchedule"><a href="/" class="backLink">← 공개 시장 현황으로 돌아가기</a><br>KRX 자동 갱신 · 월–토 08:20 &nbsp; / &nbsp; 월–금 13:35</p>
     </div>
   </div>

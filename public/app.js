@@ -27,6 +27,9 @@ const messages={
   SIGNOUT_ERROR:'화면을 잠갔으나 서버의 로그아웃 응답을 받지 못했습니다. 다시 시도해 주세요.',
   LIMIT:'인증 시도가 많습니다. 1분 뒤 다시 시도해 주세요.',
   PASSWORD:'접속 비밀번호가 일치하지 않습니다.',
+  FORBIDDEN:'공식 QuantPort 관리자 주소에서 다시 로그인해 주세요.',
+  SIZE:'비밀번호 입력 길이를 확인해 주세요.',
+  UNCONFIRMED:'서버에서 로그인을 확인하지 못했습니다. 비밀번호를 다시 입력해 주세요.',
   AUTH:'원천 데이터 인증이 거절되었습니다. 키 유효기간과 API별 승인 상태를 확인해 주세요.',
   EMPTY:'최근 14일 내에 검증된 새 거래일을 찾지 못했습니다.',
   UPSTREAM:'거래소 응답이 지연됐거나 데이터 검증을 통과하지 못했습니다.',
@@ -250,16 +253,28 @@ function render() {
   $('#workspace').hidden=locked
   $('#entry').hidden=!locked
   if(locked){
-    const login=['LOGIN','PASSWORD','LIMIT'].includes(status)
-    document.title='QuantPort · '+(login?'로그인':'연결 확인')
-    $('#entryTitle').textContent=login?'관리자 로그인':status==='LOADING'?'관리자 연결 중':
-      ['SETUP','ACCESS_SETUP'].includes(status)?'관리자 설정 대기':
-      status==='COLD'?'서버 연결 지연':status==='SIGNOUT_ERROR'?'로그아웃 확인 필요':'시세 확인 대기'
-    $('#entryNote').textContent=messages[status]||messages.UPDATE
+    const leaving=['SIGNOUT_ERROR','SIGNING_OUT'].includes(status)
+    const login=!authenticated&&!leaving&&status!=='ACCESS_SETUP'
+    const waiting=loginRequest?.submit
+    const title=authenticated?'관리자 로그인 완료':leaving?'로그아웃 확인':login?'관리자 로그인':'관리자 설정 대기'
+    document.title='QuantPort · '+title
+    $('#entryTitle').textContent=title
+    $('#entryNote').textContent=authenticated
+      ? (status==='LOADING'?'KRX 종가를 불러오고 있습니다. 관리자 연구는 먼저 확인할 수 있습니다.'
+          :'로그인 상태를 유지합니다. '+(status==='COLD'?'시세 서버 응답이 지연되고 있습니다.':messages[status]||messages.UPDATE))
+      : status==='LOADING'?(waiting?'연결되면 한 번만 로그인합니다. 이 창을 열어 두세요.':'인증 서버를 확인 중입니다. 비밀번호를 미리 입력할 수 있습니다.')
+      : status==='WARMING'?(waiting?'서버가 준비되는 대로 로그인합니다. 다시 누르지 않아도 됩니다.':'서버를 시작하는 중입니다. 로그인하면 연결을 기다린 뒤 자동으로 진행합니다.')
+      : status==='VERIFYING'?'비밀번호를 확인하고 있습니다.'
+      : status==='UNCERTAIN'?'인증 응답이 끊겼습니다. 비밀번호를 재전송하지 않고 로그인 상태만 확인합니다.'
+      : status==='COLD'?'인증 서버에 연결하지 못했습니다. 다시 확인하거나 로그인해 주세요.'
+      : messages[status]||messages.UPDATE
     $('#login').hidden=!login
-    $('#recheck').textContent=status==='SIGNOUT_ERROR'?'로그아웃 재시도':'다시 확인'
-    $('#recheck').hidden=login||status==='LOADING'||status==='SIGNING_OUT'
-    if(status!=='LOADING'&&status!=='PASSWORD'&&status!=='LIMIT') checkFeed()
+    $('#login input').readOnly=!!waiting
+    $('#login button').disabled=!!waiting
+    $('#login button').textContent=waiting?(status==='VERIFYING'?'로그인 중…':'연결 확인 중…'):'로그인'
+    $('#recheck').textContent=status==='SIGNOUT_ERROR'?'로그아웃 재시도':authenticated?'시세 다시 확인':'연결 다시 확인'
+    $('#recheck').hidden=authenticated?busy||status==='LOADING':!!loginRequest||!['SIGNOUT_ERROR','ACCESS_SETUP','COLD','UPDATE','SETUP'].includes(status)
+    $('#entryLogout').hidden=$('#showResearch').hidden=!authenticated
     return
   }
   const loading=publicView&&local()
@@ -324,6 +339,7 @@ function connect() {
   if(!$('#connect').open) $('#connect').showModal()
 }
 // Administrator research lives in memory and only mounts after a server check.
+let authenticated=false, loginRequest=null, readyUntil=0
 let ownerEpoch=0, researchSequence=0, expiryTimer, accessTimer, activeRequest
 const signoutChannel=admin&&typeof BroadcastChannel==='function'?new BroadcastChannel('port.signout'):null
 const catalog={public:'공개 연구',master:'MasterDB',fnindex:'FnIndex',wiseindex:'WiseIndex',vendorETF:'벤더 ETF',revision:'추정치 변화',surprise:'실적 서프라이즈',forward:'선행 이익수익률',earnings:'어닝 복합',factor:'팩터 엔진',backtest:'벤더 백테스트',regime:'장기 국면 분석',academic:'외부 학술 팩터',raw:'원본 다운로드'}
@@ -363,11 +379,97 @@ function ownerResearch(result) {
   body+='<details><summary>자료별 이용 범위 및 검증 상태</summary><p>승인된 집계만 제공됩니다. 로컬 전용 자료는 이 서버에서 조회하지 않습니다. 시각은 한국 시간 기준입니다.</p>'
   return body+table('자료별 권한',['자료','이용 범위','권한 코드','웹 검증 상태'],access.map(x=>[catalog[x.id],licenses[x.license],x.license,x.quality?quality[x.quality]+' · '+x.quality:'공개 데이터 탭 참조']))+'</details>'
 }
+// A slow startup must never hide the form or replay a credential POST.
+// A submit joins the in-flight check. The password stays in the input until
+// the server has actually answered, and is discarded on every terminal path.
+async function checkSession(submit=false){
+  if(!admin||authenticated||['SIGNING_OUT','SIGNOUT_ERROR'].includes(issue))return
+  if(loginRequest){
+    if(submit&&!loginRequest.submit){
+      loginRequest.submit=true
+      loginRequest.until=Date.now()+90000
+      render()
+    }
+    return
+  }
+  const task=loginRequest={submit,until:Date.now()+90000,controller:new AbortController()}
+  const current=()=>task===loginRequest
+  const finish=(state,clear=true)=>{
+    loginRequest=null
+    if(clear)$('#login').reset()
+    issue=state
+    render()
+  }
+  let sending=submit&&Date.now()<readyUntil,posted=false
+  issue='LOADING'
+  render()
+  for(let retry=0;current();retry++){
+    const started=Date.now()
+    if(!sending&&started>=task.until)return finish('COLD')
+    if(sending){
+      posted=true
+      readyUntil=0
+      issue='VERIFYING'
+      render()
+    }
+    const init={method:sending?'POST':'GET',cache:'no-store',credentials:'same-origin',
+      redirect:'error',headers:{'Content-Type':'application/json'},
+      signal:AbortSignal.any([task.controller.signal,AbortSignal.timeout(sending?23000:Math.min(23000,task.until-started))])}
+    if(sending){
+      init.body=JSON.stringify({password:$('#login input').value})
+      $('#login').reset()
+    }
+    let response,reply
+    try{
+      response=await fetch('/api/market?view=session',init)
+      reply=await response.json()
+    }catch{ /* A proxy can return HTML or time out during startup. */ }
+    if(!current())return
+    if(response?.ok&&reply?.authenticated===true&&Number.isSafeInteger(reply.sessionTTL)){
+      const remaining=reply.sessionTTL-(Date.now()-started)
+      if(remaining<=0)return finish('LOGIN')
+      authenticated=true
+      clearTimeout(expiryTimer)
+      expiryTimer=setTimeout(()=>lockOwner(),remaining)
+      finish('LOADING')
+      researchAccess(ownerEpoch)
+      update()
+      return
+    }
+    if(response?.status===401&&reply?.error==='LOGIN'){
+      readyUntil=Date.now()+45000
+      if(!task.submit||posted)return finish(posted?'UNCONFIRMED':'LOGIN',posted)
+      sending=true
+      continue
+    }
+    if(response?.status===401&&reply?.error==='PASSWORD')return finish('PASSWORD')
+    if(response?.status===429)return finish('LIMIT')
+    if(reply?.error==='ACCESS_SETUP')return finish('ACCESS_SETUP')
+    if(response?.status===403)return finish('FORBIDDEN')
+    if(response?.status===413)return finish('SIZE')
+    if(sending)task.until=Date.now()+30000
+    sending=false
+    issue=posted?'UNCERTAIN':'WARMING'
+    render()
+    const pause=Math.min(8000,1500*2**Math.min(3,retry),task.until-Date.now())
+    if(pause<=0)return finish('COLD')
+    await new Promise(resolve=>setTimeout(resolve,pause))
+  }
+}
 function clearOwner(){
+  authenticated=false
+  loginRequest?.controller.abort()
+  loginRequest=null
+  readyUntil=0
+  $('#login').reset()
+  busy=false
+  $('#refresh').disabled=false
+
   clearTimeout(expiryTimer)
   clearTimeout(accessTimer)
   ownerEpoch++
   activeRequest?.abort()
+  activeRequest=null
   $('#ownerView')?.remove()
   data=demo;visible=[];editing=null
   for(const sel of ['.panel tbody','#stats','#bars','#selection','#security','#code','#available','#source','#count','#range','#date','#median','#toast','#tiles','#scope','#empty','#pages','#detail','#notice span']) $(sel).replaceChildren()
@@ -400,7 +502,8 @@ async function researchAccess(epoch){
   panel.textContent='관리자 연구 권한 확인 중'
   const expanded=$('#ownerView details')?.open
   $('#ownerView')?.remove()
-  if(!local())$('#qpExplore').before(panel)
+  if(local())$('#entry').after(panel)
+  else $('#qpExplore').before(panel)
   const started=Date.now()
   try{
     const r=await fetch('/api/market?view=research',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(20000)})
@@ -414,26 +517,25 @@ async function researchAccess(epoch){
     expiryTimer=setTimeout(()=>lockOwner(),remaining)
     panel.innerHTML=ownerResearch(result)
     if(expanded)panel.querySelector('details').open=true
-    if(local())$('#entry').after(panel)
     const ttl=Math.min(60000,...result.access.filter(x=>x.validUntil).map(x=>Date.parse(x.validUntil)-Date.parse(result.checkedAt)))
     if(ttl<=Date.now()-started){panel.remove();return}
     accessTimer=setTimeout(()=>researchAccess(epoch),ttl-(Date.now()-started))
   }catch{
-    if(epoch===ownerEpoch)panel.textContent='관리자 연구 상태를 확인할 수 없습니다. 새로고침해 주세요.'
+    if(epoch===ownerEpoch&&current===researchSequence)panel.textContent='관리자 연구 상태를 확인할 수 없습니다. 새로고침해 주세요.'
   }
 }
 if(admin){
   if(signoutChannel)signoutChannel.onmessage=e=>{if(e.data==='logout')lockOwner()}
   window.addEventListener('pagehide',()=>{clearOwner();$('#workspace').hidden=true})
-  window.addEventListener('pageshow',e=>{if(e.persisted){issue='LOADING';reset();update()}})
+  window.addEventListener('pageshow',e=>{if(e.persisted){issue='LOADING';reset();checkSession()}})
 }
 async function update(method='GET',payload) {
-  if (busy) return
+  if (busy||(admin&&!authenticated)) return
   if(location.protocol==='file:') {issue='OFFLINE';render();connect();return}
   if(publicView&&method!=='GET')return
   if(publicView&&local()){issue='LOADING';render()}
   busy=true;$('#refresh').disabled=true
-  $('#login button').disabled=$('#recheck').disabled=true
+  if(admin&&local()){issue='LOADING';render()}
   const wasLocal=local(),epoch=ownerEpoch,started=Date.now()
   const cancel=activeRequest=new AbortController()
   try {
@@ -448,22 +550,24 @@ async function update(method='GET',payload) {
         const remaining=(reply.sessionTTL??300000)-(Date.now()-started)
         if(remaining<=0){lockOwner();return}
         expiryTimer=setTimeout(()=>lockOwner(),remaining)
-        researchAccess(epoch)
+        const panel=$('#ownerView')
+        if(panel)$('#qpExplore').before(panel)
+        if(!panel||!wasLocal||panel.querySelector('h2'))researchAccess(epoch)
       }
       if(method==='POST')toast(data.warning?'기존 종가를 유지했습니다.':'종가 기준일 '+data.asOf)
     } else {
       issue=reply.error||'UPDATE'
-      if([401,403].includes(r.status)||['SETUP','ACCESS_SETUP'].includes(issue)){
-        if(admin)clearOwner()
-        else data=demo
-      }else if(admin&&local()&&['AUTH','UPSTREAM','UPDATE','EMPTY'].includes(issue))researchAccess(epoch)
+      if([401,403].includes(r.status)||issue==='ACCESS_SETUP'){
+        if(admin){lockOwner(issue==='ACCESS_SETUP'?issue:'LOGIN');return}
+        data=demo
+      }else if(!admin&&issue==='SETUP')data=demo
       if(local()) $('#connect').close()
       else if($('#connect').open)connect()
     }
   } catch { if(epoch===ownerEpoch){issue='COLD'; if($('#connect').open) connect()} }
   finally {
+    if(activeRequest!==cancel)return
     activeRequest=null;busy=false;$('#refresh').disabled=false
-    $('#login button').disabled=$('#recheck').disabled=false
     if(!admin&&local()&&!wasLocal){
       visible=[];editing=null
       for(const sel of ['.panel tbody','#stats','#bars','#selection','#security','#code','#available','#source','#count','#range','#date','#median','#toast','#tiles','#scope','#empty']) $(sel).replaceChildren()
@@ -524,8 +628,9 @@ document.addEventListener('click',e=>{
 })
 $('#remove').onclick=()=>apply(0)
 $('#weightForm').onsubmit=e=>{e.preventDefault();apply(Number($('#weightForm input').value))}
-$('#login').onsubmit=e=>{e.preventDefault();const password=$('#login input').value;$('#login').reset();update('POST',{password})}
-$('#recheck').onclick=()=>{if(issue==='SIGNOUT_ERROR')return signout();issue='LOADING';render();update()}
+$('#login').onsubmit=e=>{e.preventDefault();checkSession(true)}
+$('#recheck').onclick=()=>issue==='SIGNOUT_ERROR'?signout():authenticated?update():checkSession()
+$('#showResearch').onclick=()=>$('#ownerView')?.scrollIntoView({block:'start'})
 $('#settings').onclick=$('#noticeAction').onclick=connect
 $('#logout').onclick=()=>{if(admin)signout()}
 $('#refresh').onclick=()=>publicView?update().then(()=>{if(!issue&&!data.warning)toast(data.asOf.replaceAll('-','.')+' 종가를 확인했습니다.')}):local()&&['SETUP','LOGIN','OFFLINE'].includes(issue)?connect():update('POST',{refresh:true})
@@ -537,7 +642,8 @@ window.addEventListener('keydown',e=>{
 })
 restore();reset()
 if(location.protocol==='file:'){issue='OFFLINE';render()} else {
-  update()
+  if(admin)checkSession()
+  else update()
   const refreshVisible=()=>{if(!document.hidden&&(publicView||!local()))update()}
   setInterval(refreshVisible,5*60*1000)
   document.addEventListener('visibilitychange',refreshVisible)

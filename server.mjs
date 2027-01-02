@@ -170,7 +170,14 @@ export async function app(options={}) {
         res.setHeader('Vary','Cookie')
         if(headers['sec-fetch-site']&&!['same-origin','none'].includes(headers['sec-fetch-site']))return json(403,{error:'FORBIDDEN'})
       }
-      if (!feedReady) return json(503,{error:'SETUP'})
+      // Authentication and approved research have no live-quote dependency.
+      const marketRoute=path==='/api/market'
+      const sessionView=marketRoute&&searchParams.get('view')==='session'
+      const researchView=marketRoute&&searchParams.get('view')==='research'
+      const logout=marketRoute&&method==='DELETE'&&!searchParams.has('view')
+      if(sessionView&&searchParams.size!==1)return json(400,{error:'VIEW'})
+      if(sessionView&&!['GET','POST'].includes(method))return json(405,{error:'METHOD'})
+      if (!feedReady&&!sessionView&&!researchView&&!logout) return json(503,{error:'SETUP'})
       if (path === '/api/refresh' && method === 'GET') {
         if (import.meta.main) void insights.warm()
       if(env.RENDER && env.DATA_GO_KR_KEY?.trim())void etfs.get().catch(()=>console.warn('etf_failed','UPSTREAM'))
@@ -182,11 +189,11 @@ export async function app(options={}) {
       if (!loginReady) return json(503,{error:'ACCESS_SETUP'})
       let sid=sessions.read(headers.cookie)
       const loginRequired=()=>json(401,{error:'LOGIN'})
-      if(path==='/api/market'&&searchParams.has('view')){
+      if(marketRoute&&searchParams.has('view')&&!sessionView){
         if(method!=='GET')return json(405,{error:'METHOD'})
         if(!sessions.current(sid))return loginRequired()
-        if(searchParams.size!==1||searchParams.get('view')!=='research')return json(400,{error:'VIEW'})
-        const result=await privateWeb({directory:env.DATA_DIR,market:store.peek(),clock})
+        if(searchParams.size!==1||!researchView)return json(400,{error:'VIEW'})
+        const result=await privateWeb({directory:env.DATA_DIR,market:feedReady?store.peek():{},clock})
         return sessions.current(sid)?json(200,{...result,sessionTTL:sessions.remaining(sid)}):loginRequired()
       }
       if (path === '/api/styles' || path === '/api/style-history') {
@@ -196,7 +203,7 @@ export async function app(options={}) {
         if(!sessions.current(sid))return loginRequired()
         return snapshot ? json(200,{...snapshot,warning:error||null}) : json(503,{error:error||'UPSTREAM'})
       }
-      if (path !== '/api/market' || !['GET','POST','DELETE'].includes(method)) return json(405,{error:'METHOD'})
+      if (!marketRoute || !['GET','POST','DELETE'].includes(method)) return json(405,{error:'METHOD'})
       if (method !== 'GET' && (!headers['content-type']?.startsWith('application/json') ||
           headers['sec-fetch-site'] === 'cross-site')) return json(403,{error:'FORBIDDEN'})
       const secure = !!(env.RENDER || env.NODE_ENV === 'production' || headers['x-forwarded-proto'] === 'https')
@@ -214,6 +221,7 @@ export async function app(options={}) {
         }
         let payload
         try { payload = JSON.parse(raw) } catch { return json(400,{error:'JSON'}) }
+        if(sessionView&&(typeof payload?.password!=='string'||Object.keys(payload).length!==1))return json(400,{error:'JSON'})
         if (typeof payload?.password === 'string') {
           const client = req.socket.remoteAddress
           const now = Date.now()
@@ -232,6 +240,7 @@ export async function app(options={}) {
         manual = payload?.refresh === true
       }
       if(!sessions.current(sid))return loginRequired()
+      if(sessionView)return json(200,{authenticated:true,sessionTTL:sessions.remaining(sid)})
       const {error, snapshot, checkedAt} = await store.get(manual)
       if(!sessions.current(sid))return loginRequired()
       if (!snapshot) return json(503,{error:error || 'UPSTREAM'})

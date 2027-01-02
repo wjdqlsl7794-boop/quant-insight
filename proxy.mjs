@@ -12,8 +12,9 @@ export async function relay(req,res,op) {
     if(req.headers['sec-fetch-site']&&!['same-origin','none'].includes(req.headers['sec-fetch-site']))return error(403,'FORBIDDEN')
   }
   const privateView=op==='market'&&Object.hasOwn(req.query??{},'view')
-  if(privateView&&req.method!=='GET')return error(405,'METHOD')
-  if(privateView&&(req.query.view!=='research'||Object.keys(req.query).length!==1))return error(400,'VIEW')
+  const sessionView=privateView&&req.query.view==='session'
+  if(privateView&&req.method!=='GET'&&!(sessionView&&req.method==='POST'))return error(405,'METHOD')
+  if(privateView&&((!sessionView&&req.query.view!=='research')||Object.keys(req.query).length!==1))return error(400,'VIEW')
   const origin = process.env.RENDER_ORIGIN?.trim() || (['etf','insights','research','styles','style-history','market'].includes(op)?'https://port-kr-market.onrender.com':null)
   if (!/^https:\/\/[a-z0-9-]+\.onrender\.com\/?$/i.test(origin || '')) return error(503,'SETUP')
   const method = req.method
@@ -25,7 +26,9 @@ export async function relay(req,res,op) {
   const id=isData?req.query?.source:null
   if (isData && !['fred','ecos','dart','regime'].includes(id)) return error(400,'SOURCE')
   const cookie = protectedOp && req.headers.cookie?.split(';').map(s=>s.trim()).find(s=>s.startsWith('port_sid='))
-  if(privateView&&!cookie)return error(401,'LOGIN')
+  // Even an anonymous session check must reach Render to wake the login service.
+  if(privateView&&!sessionView&&!cookie)return error(401,'LOGIN')
+  if(sessionView&&method==='POST'&&(typeof req.body?.password!=='string'||Object.keys(req.body).length!==1))return error(400,'JSON')
   const body = method === 'POST' ? JSON.stringify(req.body || {}) : undefined
   if (body?.length > 1024) return error(413,'SIZE')
   try {
@@ -34,7 +37,7 @@ export async function relay(req,res,op) {
     const recovery=method==='GET'&&(protectedOp||op==='refresh')
     const deadline=Date.now()+(privateView?18000:140000)
     const attempts=recovery?4:readOnly?7:1
-    const path='/api/'+op+(isData?'?source='+id:privateView?'?view=research':'')
+    const path='/api/'+op+(isData?'?source='+id:sessionView?'?view=session':privateView?'?view=research':'')
     let r,payload
     for(let i=0;i<attempts;i++){
       if(i){
@@ -58,18 +61,28 @@ export async function relay(req,res,op) {
           continue
         }
         payload=await upstream.json()
-        if(recovery&&transient&&(!payload?.error||payload.error==='COLD'))continue
+        if((recovery||sessionView)&&transient&&(!payload?.error||payload.error==='COLD'))continue
         r=upstream
         break
       }catch{ /* bounded by the shared wall-clock deadline */ }
     }
     if(!r)return error(503,'COLD')
+    if(sessionView){
+      if(!r.ok){
+        const code=payload?.error
+        if(['LOGIN','PASSWORD','LIMIT','ACCESS_SETUP','FORBIDDEN','JSON','SIZE','METHOD','VIEW','SERVER'].includes(code))return error(r.status,code)
+        return [502,503,504].includes(r.status)?error(503,'COLD'):error(r.status,'UNAVAILABLE')
+      }
+      // Never treat a wake page or a legacy market response as an authenticated session.
+      if(payload?.authenticated!==true||!Number.isSafeInteger(payload.sessionTTL)||payload.sessionTTL<=0)return error(503,'COLD')
+      payload={authenticated:true,sessionTTL:payload.sessionTTL}
+    }
     const session = r.headers.get('set-cookie')
     if (op==='market' && method!=='GET' && session?.startsWith('port_sid=')) res.setHeader('Set-Cookie',session)
-    if(privateView){
+    if(privateView&&!sessionView){
       if(!r.ok)return error(r.status,r.status===401?'LOGIN':'UNAVAILABLE')
       if(payload?.schema!=='qp.admin.1')return error(503,'UNAVAILABLE')
     }
     return res.status(r.status).json(payload)
-  } catch { return error(502,'COLD') }
+  } catch { return error(sessionView?503:502,'COLD') }
 }
